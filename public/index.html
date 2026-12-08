@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stormfall Island</title>
+<meta name="claude:search" content="Stormfall Island is a third-person 3D battle royale played in the browser against 99 computer opponents. Drop from a blimp, loot guns from floors and chests, build wooden, brick and metal walls, floors and ramps, and stay inside the shrinking storm circle to be the last one standing. Bright low-poly island with named towns, trees and a purple storm wall.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <div id="vignette"></div>
+  <div id="hurt"></div>
+  <div id="scope"></div>
+  <div id="feed"></div>
+  <div id="toasts"></div>
+  <div id="topright">
+    <canvas id="mini" width="200" height="200"></canvas>
+    <div class="stats">
+      <span><b id="alive">100</b> left</span>
+      <span><b id="kills">0</b> eliminations</span>
+    </div>
+    <div id="stormtxt"></div>
+  </div>
+  <div id="cross"><i></i><i></i><i></i><i></i><em id="hitm"></em></div>
+  <div id="prompt"></div>
+  <div id="progress"><div></div><span></span></div>
+  <div id="bars">
+    <div class="bar sh"><div></div><span></span></div>
+    <div class="bar hp"><div></div><span></span></div>
+  </div>
+  <div id="hotbar"></div>
+  <div id="ammo"></div>
+  <div id="mats"></div>
+  <div id="hint"></div>
+  <div id="dmgnums"></div>
+</div>
+
+<div id="map" hidden><canvas id="bigmap" width="900" height="900"></canvas><p>M to close</p></div>
+
+<div id="menu" class="screen">
+  <div class="card">
+    <h1>Stormfall<br><span>Island</span></h1>
+    <p class="lead">Drop in. Loot up. Build fast. Be the last one standing out of 100.</p>
+    <div class="modes">
+      <button id="playClassic" class="go">Play</button>
+      <button id="playQuick" class="ghost">Quick storm</button>
+    </div>
+    <p id="loading">Building the island…</p>
+    <div class="keys">
+      <div><kbd>W A S D</kbd> move</div><div><kbd>Space</kbd> jump / leave blimp</div>
+      <div><kbd>Mouse</kbd> aim, <kbd>LMB</kbd> fire</div><div><kbd>RMB</kbd> aim down sights</div>
+      <div><kbd>1–5</kbd> items, <kbd>F</kbd> pickaxe</div><div><kbd>E</kbd> pick up / open</div>
+      <div><kbd>Q</kbd> wall <kbd>C</kbd> floor <kbd>V</kbd> ramp</div><div><kbd>RMB</kbd> in build mode: material</div>
+      <div><kbd>R</kbd> reload, <kbd>G</kbd> drop</div><div><kbd>M</kbd> map</div>
+    </div>
+    <p class="note">The other 99 players are offline computer opponents. Your record is kept in this browser.</p>
+    <p id="record"></p>
+  </div>
+</div>
+
+<div id="end" class="screen" hidden>
+  <div class="card">
+    <h2 id="endTitle"></h2>
+    <p id="endSub"></p>
+    <div class="modes">
+      <button id="again" class="go">Play again</button>
+      <button id="toMenu" class="ghost">Menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="paused" class="screen" hidden>
+  <div class="card small"><h2>Paused</h2><p>Click to keep playing.</p></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

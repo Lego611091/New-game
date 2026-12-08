@@ -1,0 +1,154 @@
+import * as THREE from 'three';
+import { WORLD, ISLAND_R, WATER_Y } from '../config.js';
+import { fbm, noise, smoothstep, lerp, clamp } from '../rng.js';
+import { POIS, ROADS, distToRoad } from './pois.js';
+
+const SEG = 300;                    // mesh quads per side
+const STEP = WORLD / SEG;
+const N = SEG + 1;
+const H = new Float32Array(N * N);  // height samples shared by mesh and physics
+const ROAD = new Float32Array(N * N);
+const HALF = WORLD / 2;
+
+function rawHeight(x, z) {
+  const ang = Math.atan2(z, x);
+  const coast = ISLAND_R * (0.9 + 0.2 * noise(Math.cos(ang) * 2 + 7, Math.sin(ang) * 2 + 7, 3));
+  const d = Math.hypot(x, z);
+  const land = smoothstep(coast + 30, coast - 40, d);          // 0 sea, 1 inland
+  const hills = Math.pow(fbm(x / 160, z / 160, 11, 4), 2.2) * 30;
+  const roll = fbm(x / 40, z / 40, 5, 3) * 2.2;
+  let h = lerp(-7, 0.6 + roll + hills * smoothstep(0.35, 1, land), land);
+  // Flatten building areas to y = 0 and blend out.
+  for (const p of POIS) {
+    const pd = Math.hypot(x - p.x, z - p.z);
+    const t = smoothstep(p.r + 2, p.r + 34, pd);
+    h = lerp(-0.04, h, t);
+  }
+  return h;
+}
+
+export function initTerrain() {
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const x = -HALF + i * STEP, z = -HALF + j * STEP;
+      let h = rawHeight(x, z);
+      const rd = distToRoad(x, z);
+      ROAD[j * N + i] = rd;
+      if (rd < 6 && h > 0) h = lerp(Math.min(h, 1.2 + h * 0.3), h, smoothstep(3, 6, rd));
+      H[j * N + i] = h;
+    }
+  }
+}
+
+export function height(x, z) {
+  const fx = clamp((x + HALF) / STEP, 0, SEG - 0.001), fz = clamp((z + HALF) / STEP, 0, SEG - 0.001);
+  const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j;
+  const a = H[j * N + i], b = H[j * N + i + 1], c = H[(j + 1) * N + i], d = H[(j + 1) * N + i + 1];
+  // Match the mesh's triangle split (a-c-b and c-d-b).
+  if (u + v < 1) return a + (b - a) * u + (c - a) * v;
+  return d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+
+export function isLand(x, z) { return height(x, z) > WATER_Y + 0.25; }
+
+// March along a ray; returns distance to the ground or Infinity.
+export function rayTerrain(o, d, max) {
+  let prev = 0;
+  for (let t = 0.5; t <= max; t += t < 30 ? 0.5 : 1.5) {
+    const y = o.y + d.y * t;
+    if (y < height(o.x + d.x * t, o.z + d.z * t)) {
+      let lo = prev, hi = t;
+      for (let k = 0; k < 6; k++) {
+        const m = (lo + hi) / 2;
+        if (o.y + d.y * m < height(o.x + d.x * m, o.z + d.z * m)) hi = m; else lo = m;
+      }
+      return hi;
+    }
+    prev = t;
+  }
+  return Infinity;
+}
+
+export function buildTerrain(scene) {
+  const geo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let k = 0; k < pos.count; k++) pos.setY(k, H[k]);
+  const flat = geo.toNonIndexed();
+  flat.computeVertexNormals();
+  const p = flat.attributes.position, nrm = flat.attributes.normal;
+  const col = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  const sand = new THREE.Color('#e8d39a'), wet = new THREE.Color('#b9a46e');
+  const grass = new THREE.Color('#6fbf4a'), grass2 = new THREE.Color('#4f9e3c');
+  const rock = new THREE.Color('#8d8f86'), road = new THREE.Color('#5d5f63'), lot = new THREE.Color('#a7a089');
+  for (let k = 0; k < p.count; k += 3) {
+    const x = (p.getX(k) + p.getX(k + 1) + p.getX(k + 2)) / 3;
+    const z = (p.getZ(k) + p.getZ(k + 1) + p.getZ(k + 2)) / 3;
+    const y = (p.getY(k) + p.getY(k + 1) + p.getY(k + 2)) / 3;
+    const ny = nrm.getY(k);
+    const i = clamp(Math.round((x + HALF) / STEP), 0, SEG), j = clamp(Math.round((z + HALF) / STEP), 0, SEG);
+    const rd = ROAD[j * N + i];
+    if (y < WATER_Y + 0.1) c.copy(wet);
+    else if (y < 0.9 && !POIS.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 30)) c.copy(sand);
+    else {
+      c.copy(grass).lerp(grass2, fbm(x / 25, z / 25, 9, 2));
+      if (ny < 0.8) c.lerp(rock, smoothstep(0.8, 0.6, ny));
+    }
+    for (const q of POIS) {
+      const pd = Math.hypot(q.x - x, q.z - z);
+      if (pd < q.r + 4) c.lerp(lot, 0.55 * smoothstep(q.r + 4, q.r - 6, pd));
+    }
+    c.offsetHSL(0, 0, (noise(x * 0.7, z * 0.7, 2) - 0.5) * 0.04);
+    for (let v = 0; v < 3; v++) col.set([c.r, c.g, c.b], (k + v) * 3);
+  }
+  flat.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mesh = new THREE.Mesh(flat, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+
+  // Roads: ribbons laid over the ground.
+  const rp = [], ri = [];
+  for (const [a, b] of ROADS) {
+    const len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(len / 3);
+    const nx = -(b.z - a.z) / len * 3.2, nz = (b.x - a.x) / len * 3.2;
+    const base = rp.length / 3;
+    for (let k = 0; k <= n; k++) {
+      const x = a.x + (b.x - a.x) * k / n, z = a.z + (b.z - a.z) * k / n;
+      for (const s of [-1, 1]) {
+        const vx = x + nx * s, vz = z + nz * s;
+        rp.push(vx, Math.max(height(vx, vz), height(x, z)) + 0.07, vz);
+      }
+      if (k < n) { const i = base + k * 2; ri.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }
+    }
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+  rg.setIndex(ri);
+  rg.computeVertexNormals();
+  const roads = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ color: 0x5d6066, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
+  roads.receiveShadow = true;
+  scene.add(roads);
+
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(WORLD * 4, WORLD * 4),
+    new THREE.MeshPhongMaterial({ color: 0x2a9fd6, transparent: true, opacity: 0.82, shininess: 90, specular: 0x88ccff }),
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = WATER_Y;
+  scene.add(water);
+  return { mesh, water };
+}
+
+// Colours for the minimap, sampled from the same rules as the mesh.
+export function terrainColorAt(x, z) {
+  const h = height(x, z);
+  if (h < WATER_Y) return h < -3 ? '#1f7fb8' : '#2a9fd6';
+  const fx = clamp(Math.round((x + HALF) / STEP), 0, SEG), fz = clamp(Math.round((z + HALF) / STEP), 0, SEG);
+  if (ROAD[fz * N + fx] < 3.6) return '#6b6d70';
+  for (const q of POIS) if (Math.hypot(q.x - x, q.z - z) < q.r) return '#b8b096';
+  if (h < 0.9) return '#e8d39a';
+  const g = fbm(x / 25, z / 25, 9, 2);
+  if (h > 14) return '#8d8f86';
+  return g > 0.5 ? '#4f9e3c' : '#62b445';
+}

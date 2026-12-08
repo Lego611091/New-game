@@ -1,0 +1,231 @@
+// Offline opponents: drop, loot, rotate with the storm, fight, wall off.
+import * as THREE from 'three';
+import { WEAPONS, ISLAND_R } from './config.js';
+import { G } from './state.js';
+import { rand, weighted } from './rng.js';
+import { POIS } from './world/pois.js';
+import { isLand, height } from './world/terrain.js';
+import { moveActor } from './entities/actor.js';
+import { routeT, jumpFromBus } from './bus.js';
+import { fire, swing, select, startReload, finishReload, startHeal, tickHeal, canUse, losClear, damageActor } from './combat.js';
+import { lootNear, removeLoot, giveItem, getChests, openChest, dropLoot } from './items.js';
+import { rayStructures } from './world/structures.js';
+import { buildSpec, build } from './building.js';
+
+const TIER_W = { S: 6, A: 4, B: 2.5, C: 1.5 };
+const eye = new THREE.Vector3(), tgt = new THREE.Vector3(), d = new THREE.Vector3();
+
+export function initBot(b) {
+  const p = Math.random() < 0.85 ? POIS[weighted(POIS.map((q) => TIER_W[q.tier]))] : null;
+  let tx, tz;
+  if (p) { const a = Math.random() * 6.28, r = Math.random() * p.r * 0.9; tx = p.x + Math.cos(a) * r; tz = p.z + Math.sin(a) * r; }
+  else { do { tx = rand(-ISLAND_R, ISLAND_R) * 0.8; tz = rand(-ISLAND_R, ISLAND_R) * 0.8; } while (!isLand(tx, tz)); }
+  b.ai = {
+    dropX: tx, dropZ: tz,
+    jumpAt: Math.max(0.03, Math.min(0.95, routeT(tx, tz) + rand(-0.12, 0.05))),
+    think: rand(0, 0.3), goal: null, enemy: null, seen: 0,
+    skill: rand(0.1, 0.32), react: rand(0.6, 1.4), burst: 0, rest: 0, strafe: 1, strafeT: 0,
+    stuck: 0, last: new THREE.Vector3(), buildCd: 0, wander: null, digT: 0,
+  };
+  b.onHurt = (from) => hurt(b, from);
+}
+
+function hurt(b, from) {
+  const ai = b.ai;
+  if (!from || from === b) return;
+  if (!ai.enemy || !ai.enemy.alive) { ai.enemy = from; ai.seen = G.time; }
+  // Panic wall toward the shooter.
+  if (ai.buildCd <= 0 && b.mats.some((m) => m >= 10) && Math.random() < 0.55 && b.state === 'ground') {
+    const yaw = Math.atan2(-(from.pos.x - b.pos.x), -(from.pos.z - b.pos.z));
+    const mat = b.mats[1] >= 10 ? 1 : b.mats[0] >= 10 ? 0 : 2;
+    build(b, buildSpec({ pos: b.pos, yaw, pitch: 0 }, 'wall'), mat);
+    if (Math.random() < 0.35) build(b, buildSpec({ pos: b.pos, yaw, pitch: 0 }, 'ramp'), mat);
+    ai.buildCd = rand(1.5, 3);
+  }
+}
+
+function bestWeaponFor(b, dist) {
+  let best = -1, score = -1;
+  b.slots.forEach((s, i) => {
+    if (!s || s.kind !== 'gun') return;
+    const W = WEAPONS[s.w];
+    if (s.mag <= 0 && b.ammo[W.ammo] <= 0) return;
+    let sc = W.d[s.rarity] * (W.pellets ? 0.7 : 1) * Math.min(W.rof, 4);
+    if (W.kind === 'sg') sc *= dist < 12 ? 2.2 : dist < 25 ? 0.6 : 0.05;
+    if (W.kind === 'sn') sc *= dist > 50 ? 1.5 : 0.25;
+    if (W.kind === 'smg' || W.kind === 'pi') sc *= dist < 35 ? 1.2 : 0.5;
+    if (W.kind === 'rl') sc *= dist > 12 ? 0.8 : 0.01;
+    if (s.mag <= 0) sc *= 0.3;
+    if (sc > score) { score = sc; best = i; }
+  });
+  return best;
+}
+
+function think(b) {
+  const ai = b.ai, s = G.storm;
+  b.eye(eye);
+  // Enemy: keep the current one while visible, otherwise look for the nearest.
+  const hasGun = b.slots.some((x) => x && x.kind === 'gun' && (x.mag > 0 || b.ammo[WEAPONS[x.w].ammo] > 0));
+  const landed = G.time - (b.landedAt ?? G.time);
+  const sight = hasGun ? (landed < 20 ? 45 : 90) : 0;
+  if (ai.enemy && (!ai.enemy.alive || ai.enemy.pos.distanceTo(b.pos) > Math.max(sight * 1.3, hasGun ? 0 : 6))) ai.enemy = null;
+  if (ai.enemy && !hasGun && ai.enemy.item?.kind === 'gun' && ai.enemy.pos.distanceTo(b.pos) > 3) ai.enemy = null;
+  if (ai.enemy && !losClear(eye, ai.enemy.chest(tgt))) { if (G.time - ai.seen > 3) ai.enemy = null; }
+  else if (ai.enemy) ai.seen = G.time;
+  if (!ai.enemy) {
+    let best = null, bd = sight * sight;
+    for (const o of G.actors) {
+      if (o === b || !o.alive || o.state !== 'ground') continue;
+      const dd = o.pos.distanceToSquared(b.pos);
+      if (dd < bd && losClear(eye, o.chest(tgt))) { bd = dd; best = o; }
+    }
+    if (best) { ai.enemy = best; ai.seen = G.time; ai.acquired = G.time; }
+  }
+  // Weapon choice.
+  if (ai.enemy) {
+    const w = bestWeaponFor(b, ai.enemy.pos.distanceTo(b.pos));
+    if (w >= 0 && b.sel !== w + 1 && !b.burstLeft) select(b, w + 1);
+    if (w < 0 && b.sel !== 0) select(b, 0);
+  } else {
+    const it = b.item;
+    if (b.heal) return;
+    const needHeal = b.slots.findIndex((x) => x && x.kind === 'cons' && canUse(b, x));
+    if (needHeal >= 0 && (b.hp < 75 || b.sh < 50)) { if (b.sel !== needHeal + 1) select(b, needHeal + 1); else startHeal(b); }
+    else if (it && it.kind === 'gun' && it.mag < WEAPONS[it.w].mag) startReload(b);
+    else if (!it || it.kind === 'cons') { const w = bestWeaponFor(b, 20); if (w >= 0) select(b, w + 1); }
+  }
+  // Goal: storm first, then loot, then wander toward safety.
+  ai.goal = null;
+  const out = Math.hypot(b.pos.x - s.cx, b.pos.z - s.cz) > s.r - 8;
+  const nextOut = s.phase >= 0 && Math.hypot(b.pos.x - s.nx, b.pos.z - s.nz) > s.nr - 6;
+  if (out || (nextOut && (s.state === 'shrink' || s.t < 40))) {
+    const tx = s.phase >= 0 ? s.nx : s.cx, tz = s.phase >= 0 ? s.nz : s.cz;
+    ai.goal = { x: tx + rand(-0.4, 0.4) * Math.max(4, s.nr), z: tz + rand(-0.4, 0.4) * Math.max(4, s.nr), storm: true };
+    if (ai.enemy && !out) ai.goal = null;
+  }
+  if (!ai.goal && !ai.enemy) {
+    const guns = b.slots.filter((x) => x && x.kind === 'gun').length;
+    const free = b.slots.includes(null);
+    let best = null, bd = 1e9;
+    lootNear(b.pos.x, b.pos.z, 40, (l, dist) => {
+      if (Math.abs(l.pos.y - b.pos.y) > 2.5) return;
+      const it = l.item;
+      let want = it.kind === 'mat' ? 0.5 : it.kind === 'ammo' ? (hasGun ? 0.6 : 2) : it.kind === 'gun' ? (guns < 3 && free ? 3 : 0) : free ? 1 : 0;
+      if (!want) return;
+      const sc = dist / want;
+      if (sc < bd) { bd = sc; best = l; }
+    });
+    for (const c of getChests()) {
+      if (c.open || Math.abs(c.pos.y - b.pos.y) > 2.5) continue;
+      const dist = Math.hypot(c.pos.x - b.pos.x, c.pos.z - b.pos.z);
+      if (dist < 35 && dist / 3 < bd) { bd = dist / 3; best = c; }
+    }
+    if (best) ai.goal = { x: best.pos.x, z: best.pos.z, loot: best };
+  }
+  if (!ai.goal && !ai.enemy) {
+    if (!ai.wander || Math.hypot(ai.wander.x - b.pos.x, ai.wander.z - b.pos.z) < 4 || Math.random() < 0.02) {
+      const cx = s.phase >= 0 ? s.nx : 0, cz = s.phase >= 0 ? s.nz : 0, r = s.phase >= 0 ? s.nr * 0.8 : ISLAND_R * 0.6;
+      for (let k = 0; k < 10; k++) {
+        const a = Math.random() * 6.28, rr = Math.random() * r;
+        const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+        if (isLand(x, z)) { ai.wander = { x, z }; break; }
+      }
+    }
+    ai.goal = ai.wander;
+  }
+}
+
+function tryLoot(b, l) {
+  if (l.open !== undefined) { openChest(l, b); return; }
+  const it = l.item;
+  if (it.kind === 'gun' && !b.slots.includes(null)) return;
+  removeLoot(l);
+  const left = giveItem(b, it);
+  if (left) dropLoot(left, l.pos.x, l.pos.y, l.pos.z);
+}
+
+export function updateBot(b, dt) {
+  const ai = b.ai;
+  if (b.state === 'dead') return;
+  if (b.state === 'bus') {
+    const f = G.bus.t / G.bus.time;
+    if (f >= ai.jumpAt || G.bus.done) jumpFromBus(b);
+    return;
+  }
+  if (b.state === 'sky' || b.state === 'glide') {
+    d.set(ai.dropX - b.pos.x, 0, ai.dropZ - b.pos.z);
+    const len = d.length();
+    if (len > 1) d.divideScalar(len); else d.set(0, 0, 0);
+    b.yaw = Math.atan2(-d.x, -d.z);
+    moveActor(b, d.x * Math.min(1, len / 10), d.z * Math.min(1, len / 10), false, dt);
+    if (b.state === 'ground') b.landedAt = G.time;
+    return;
+  }
+  b.fireCd -= dt; b.swapCd -= dt; ai.buildCd -= dt;
+  if (b.swingT > 0) b.swingT -= dt;
+  if (b.reloadT > 0) { b.reloadT -= dt; if (b.reloadT <= 0) { b.reloadT = 0; finishReload(b); } }
+  b.bloom = Math.max(0, b.bloom - dt * 0.12);
+  tickHeal(b, dt);
+  ai.think -= dt;
+  if (ai.think <= 0) { ai.think = rand(0.18, 0.32); think(b); }
+
+  let wx = 0, wz = 0, jump = false;
+  const e = ai.enemy;
+  if (e && e.alive) {
+    b.chest(eye); e.chest(tgt);
+    d.subVectors(tgt, eye);
+    const dist = d.length();
+    d.divideScalar(dist);
+    b.yaw = Math.atan2(-d.x, -d.z);
+    b.pitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
+    const it = b.item;
+    const W = it && it.kind === 'gun' ? WEAPONS[it.w] : null;
+    const want = !W ? 1.6 : W.kind === 'sg' ? 5 : W.kind === 'sn' ? 60 : W.kind === 'smg' || W.kind === 'pi' ? 14 : 25;
+    ai.strafeT -= dt;
+    if (ai.strafeT <= 0) { ai.strafe = Math.random() < 0.5 ? -1 : 1; ai.strafeT = rand(0.5, 1.4); }
+    const fwd = dist > want * 1.2 ? 1 : dist < want * 0.6 ? -0.7 : 0;
+    wx = d.x * fwd + -d.z * ai.strafe * 0.8; wz = d.z * fwd + d.x * ai.strafe * 0.8;
+    if (Math.random() < dt * 0.4) jump = true;
+    if (G.time - ai.acquired > ai.react) {
+      b.eye(eye);
+      if (W) {
+        if (dist < W.range) {
+          // Fire in bursts with pauses, like someone re-acquiring a target.
+          ai.burst -= dt;
+          if (ai.burst <= -ai.rest) { ai.burst = rand(0.5, 1.2); ai.rest = rand(0.4, 1.1); }
+          const err = (0.03 + ai.skill * 0.12) * (1 + Math.min(1, e.moving / 6)) * (dist > 40 ? 1.3 : 1);
+          tgt.x += (Math.random() - 0.5) * 2 * err * dist; tgt.y += (Math.random() - 0.4) * 2 * err * dist; tgt.z += (Math.random() - 0.5) * 2 * err * dist;
+          d.subVectors(tgt, eye).normalize();
+          if (W.kind === 'rl' && dist < 12) select(b, 0);
+          else if (ai.burst > 0 && !(W.kind === 'sn' && Math.random() < 0.6)) fire(b, eye, d);
+          if (it.mag <= 0) startReload(b);
+        }
+      } else if (dist < 3.2) swing(b, eye, d);
+    }
+  } else if (ai.goal) {
+    d.set(ai.goal.x - b.pos.x, 0, ai.goal.z - b.pos.z);
+    const dist = d.length();
+    if (dist > 0.6) { d.divideScalar(dist); wx = d.x; wz = d.z; b.yaw = Math.atan2(-d.x, -d.z); b.pitch = 0; }
+    if (ai.goal.loot && dist < 1.8) { tryLoot(b, ai.goal.loot); ai.goal = null; ai.think = 0; }
+    // Avoid wading into the sea unless the storm demands it.
+    if (!ai.goal?.storm && height(b.pos.x + wx * 3, b.pos.z + wz * 3) < -1.2) { wx = -wx; wz = -wz; ai.wander = null; }
+  }
+  // Pick up ammo and mats walked over.
+  lootNear(b.pos.x, b.pos.z, 1.4, (l) => { if (l.item.kind === 'ammo' || l.item.kind === 'mat') { removeLoot(l); giveItem(b, l.item); } });
+
+  // Stuck: dig through with the pickaxe, or hop.
+  const want = Math.hypot(wx, wz) > 0.3;
+  if (want && b.moving < 1) ai.stuck += dt; else ai.stuck = Math.max(0, ai.stuck - dt * 2);
+  if (ai.stuck > 0.6) {
+    b.chest(eye);
+    d.set(wx, 0, wz).normalize();
+    const hit = rayStructures(eye, d, 2.2);
+    if (hit) { if (b.sel !== 0) select(b, 0); b.yaw = Math.atan2(-d.x, -d.z); swing(b, eye, d, true); }
+    else jump = true;
+    if (ai.stuck > 4) { ai.wander = null; ai.goal = null; ai.stuck = 0; }
+  }
+  const n = Math.hypot(wx, wz);
+  if (n > 1) { wx /= n; wz /= n; }
+  moveActor(b, wx, wz, jump, dt);
+  if (b.fallDamage) { damageActor(b, b.fallDamage, null, false, 'fall'); b.fallDamage = 0; }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "stormfall",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Stormfall Island: a third-person 3D battle royale with building, in the browser.",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build.js --serve",
+    "build": "node scripts/build.js"
+  },
+  "dependencies": {
+    "three": "^0.159.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2"
+  }
+}

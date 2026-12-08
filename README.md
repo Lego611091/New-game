@@ -1,0 +1,53 @@
+# Stormfall Island
+
+A third-person 3D battle royale that runs in the browser: drop from a blimp,
+loot, build, and outlast 99 computer-controlled opponents inside a shrinking storm.
+
+## Run it
+
+```bash
+npm install
+npm run dev      # http://localhost:5173, rebuilds on save
+npm run build    # writes dist/ (index.html, style.css, game.js)
+```
+
+`dist/` is static; open it from any web server.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| W A S D / Space | Move / jump (Space also leaves the blimp) |
+| Mouse, LMB, RMB | Aim, fire, aim down sights |
+| 1–5, F, wheel | Inventory slots, pickaxe |
+| Q / C / V | Build wall / floor / ramp (RMB cycles wood, brick, metal) |
+| E, R, G | Pick up or open, reload, drop |
+| M | Full map |
+
+## Code layout
+
+```
+src/
+  main.js            renderer, scene, match flow, frame loop
+  config.js          all tuning data: weapons, rarities, storm, materials
+  state.js           shared match state
+  player.js          input, third-person camera, player actions
+  bots.js            AI: drop, loot, storm rotation, combat, panic walls
+  combat.js          hitscan, rockets, damage, eliminations, healing
+  building.js        build-grid placement (incl. ramp-rush continuation)
+  items.js           loot rolls, inventory, floor loot, chests
+  storm.js           circle phases, damage, supply drops
+  bus.js             the drop blimp
+  fx.js, audio.js    effects and synthesized sound
+  entities/          actor physics, instanced character models
+  world/             terrain, places and roads, structures, map generation
+  ui/hud.js          DOM HUD, minimap, full map
+public/              index.html and style.css, copied into dist/
+scripts/build.js     esbuild bundle and dev server
+```
+
+Structures (every wall, floor and ramp on the island, plus player builds) live on
+a 4 m × 3.2 m grid and are drawn with instanced meshes, so the whole island costs a
+few draw calls. Destroying a piece removes anything left floating.
+
+`legacy/stormfall-2d.html` is the earlier top-down prototype.

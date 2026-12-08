@@ -1,0 +1,115 @@
+// The storm: a shrinking safe circle with a purple wall and damage outside.
+import * as THREE from 'three';
+import { STORM, STORM_R, QUICK_SCALE, ISLAND_R, BUS_TIME } from './config.js';
+import { G } from './state.js';
+import { isLand } from './world/terrain.js';
+import { damageActor } from './combat.js';
+import { supplyChest } from './items.js';
+import { height } from './world/terrain.js';
+import { sfx } from './audio.js';
+
+let wall, tick = 0;
+
+export function initStorm(scene) {
+  const geo = new THREE.CylinderGeometry(1, 1, 400, 96, 1, true);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x8a3dff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
+  wall = new THREE.Mesh(geo, mat);
+  wall.position.y = 150;
+  wall.frustumCulled = false;
+  wall.visible = false;
+  scene.add(wall);
+}
+
+function pickCenter(cx, cz, r, nr) {
+  for (let k = 0; k < 60; k++) {
+    const a = Math.random() * Math.PI * 2, d = Math.random() * (r - nr) * (k < 40 ? 1 : 0.5);
+    const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+    if (Math.hypot(x, z) < ISLAND_R - 60 && isLand(x, z)) return [x, z];
+  }
+  return [cx, cz];
+}
+
+export function resetStorm() {
+  const sc = G.quick ? QUICK_SCALE : 1;
+  const r0 = ISLAND_R + 260;
+  const [nx, nz] = pickCenter(0, 0, ISLAND_R * 0.5, 0);
+  G.storm = {
+    phase: -1, sc,
+    cx: 0, cz: 0, r: r0,
+    fromX: 0, fromZ: 0, fromR: r0,
+    nx, nz, nr: STORM_R[0],
+    state: 'wait', t: (BUS_TIME * 0.6 + STORM[0][0] * 0.4) * sc, // first circle reveals once the drop is under way
+    dmg: 1, revealed: false,
+  };
+  tick = 0;
+  wall.visible = true;
+}
+
+export function updateStorm(dt) {
+  const s = G.storm;
+  s.t -= dt;
+  if (s.state === 'wait' && !s.revealed && s.phase === -1) {
+    if (s.t <= 0) { s.revealed = true; s.phase = 0; s.state = 'wait'; s.t = STORM[0][0] * 0.6 * s.sc; G.onToast('The storm eye has formed', 'warn'); sfx.warn(); }
+  } else if (s.state === 'wait' && s.t <= 0) {
+    s.state = 'shrink'; s.t = s.total = STORM[s.phase][1] * s.sc;
+    s.fromX = s.cx; s.fromZ = s.cz; s.fromR = s.r;
+    G.onToast('The storm is closing', 'warn'); sfx.warn();
+  } else if (s.state === 'shrink') {
+    const f = 1 - Math.max(0, s.t) / s.total;
+    s.cx = s.fromX + (s.nx - s.fromX) * f; s.cz = s.fromZ + (s.nz - s.fromZ) * f; s.r = s.fromR + (s.nr - s.fromR) * f;
+    if (s.t <= 0) {
+      s.dmg = STORM[s.phase][2];
+      if (s.phase >= 1 && s.phase <= 4) supplyDrop(s);
+      s.phase++;
+      if (s.phase < STORM.length) {
+        const [x, z] = pickCenter(s.cx, s.cz, s.r, STORM_R[s.phase]);
+        s.nx = x; s.nz = z; s.nr = STORM_R[s.phase];
+        s.state = 'wait'; s.t = STORM[s.phase][0] * s.sc;
+      } else { s.state = 'final'; s.t = 1e9; }
+    }
+  }
+  wall.scale.set(Math.max(0.5, s.r), 1, Math.max(0.5, s.r));
+  wall.position.set(s.cx, 150, s.cz);
+
+  tick += dt;
+  if (tick >= 1) {
+    tick -= 1;
+    const dmg = s.phase < 0 ? 1 : STORM[Math.min(s.phase, STORM.length - 1)][2];
+    for (const a of G.actors) {
+      if (!a.alive || a.state !== 'ground') continue;
+      if (Math.hypot(a.pos.x - s.cx, a.pos.z - s.cz) > s.r) { damageActor(a, dmg, null, false, 'storm'); if (a.isPlayer) sfx.storm(); }
+    }
+  }
+}
+
+export function inStorm(p) { const s = G.storm; return Math.hypot(p.x - s.cx, p.z - s.cz) > s.r; }
+
+function supplyDrop(s) {
+  const a = Math.random() * Math.PI * 2, d = Math.random() * s.r * 0.8;
+  const x = s.cx + Math.cos(a) * d, z = s.cz + Math.sin(a) * d;
+  if (!isLand(x, z)) return;
+  const m = new THREE.Group();
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 1.4), new THREE.MeshLambertMaterial({ color: 0x3f9fdc }));
+  const balloon = new THREE.Mesh(new THREE.SphereGeometry(1.4, 12, 10), new THREE.MeshLambertMaterial({ color: 0xff4f6d }));
+  balloon.position.y = 4.2;
+  m.add(crate, balloon);
+  m.position.set(x, 140, z);
+  G.scene.add(m);
+  G.drops.push({ m, x, z });
+  G.onToast('A supply drop is falling', 'info');
+}
+
+export function updateDrops(dt) {
+  for (let i = G.drops.length - 1; i >= 0; i--) {
+    const d = G.drops[i];
+    d.m.position.y -= 7 * dt;
+    const g = height(d.x, d.z);
+    if (d.m.position.y <= g + 0.6) {
+      G.scene.remove(d.m);
+      supplyChest(d.x, Math.max(g, 0), d.z);
+      G.drops.splice(i, 1);
+    }
+  }
+}
+
+export function clearDrops() { for (const d of G.drops) G.scene.remove(d.m); G.drops.length = 0; }
