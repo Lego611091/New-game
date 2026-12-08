@@ -12,11 +12,11 @@ import { lootNear, removeLoot, giveItem, getChests, openChest, dropLoot } from '
 import { rayStructures } from './world/structures.js';
 import { buildSpec, build } from './building.js';
 
-const TIER_W = { S: 6, A: 4, B: 2.5, C: 1.5 };
+const TIER_W = { S: 3.5, A: 3, B: 2.4, C: 2 };
 const eye = new THREE.Vector3(), tgt = new THREE.Vector3(), d = new THREE.Vector3();
 
 export function initBot(b) {
-  const p = Math.random() < 0.85 ? POIS[weighted(POIS.map((q) => TIER_W[q.tier]))] : null;
+  const p = Math.random() < 0.72 ? POIS[weighted(POIS.map((q) => TIER_W[q.tier]))] : null;
   let tx, tz;
   if (p) { const a = Math.random() * 6.28, r = Math.random() * p.r * 0.9; tx = p.x + Math.cos(a) * r; tz = p.z + Math.sin(a) * r; }
   else { do { tx = rand(-ISLAND_R, ISLAND_R) * 0.8; tz = rand(-ISLAND_R, ISLAND_R) * 0.8; } while (!isLand(tx, tz)); }

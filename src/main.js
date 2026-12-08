@@ -31,7 +31,7 @@ const scene = new THREE.Scene();
 G.scene = scene;
 const SKY = new THREE.Color('#8fd3ff');
 scene.background = SKY;
-scene.fog = new THREE.Fog(SKY, 180, 720);
+scene.fog = new THREE.Fog(SKY, 200, 900);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 2000);
 
 scene.add(new THREE.HemisphereLight(0xd8f0ff, 0x6a8a4a, 1.6));

@@ -1,29 +1,50 @@
 import * as THREE from 'three';
 import { WORLD, ISLAND_R, WATER_Y } from '../config.js';
 import { fbm, noise, smoothstep, lerp, clamp } from '../rng.js';
-import { POIS, ROADS, distToRoad } from './pois.js';
+import { POIS, ROADS, HILLS, RIVER_W, distToRoad, distToRiver, biome, poiY } from './pois.js';
 
-const SEG = 300;                    // mesh quads per side
+const SEG = 360;                    // mesh quads per side
 const STEP = WORLD / SEG;
 const N = SEG + 1;
 const H = new Float32Array(N * N);  // height samples shared by mesh and physics
 const ROAD = new Float32Array(N * N);
+const RIV = new Float32Array(N * N);
 const HALF = WORLD / 2;
+export const SNOW_Y = 28;
 
 function rawHeight(x, z) {
   const ang = Math.atan2(z, x);
   const coast = ISLAND_R * (0.9 + 0.2 * noise(Math.cos(ang) * 2 + 7, Math.sin(ang) * 2 + 7, 3));
   const d = Math.hypot(x, z);
   const land = smoothstep(coast + 30, coast - 40, d);          // 0 sea, 1 inland
-  const hills = Math.pow(fbm(x / 160, z / 160, 11, 4), 2.2) * 30;
+  const hills = Math.pow(fbm(x / 170, z / 170, 11, 4), 2.2) * 30;
   const roll = fbm(x / 40, z / 40, 5, 3) * 2.2;
-  let h = lerp(-7, 0.6 + roll + hills * smoothstep(0.35, 1, land), land);
-  // Flatten building areas to y = 0 and blend out.
+  let h = 0.6 + roll + hills * smoothstep(0.35, 1, land);
+  const b = biome(x, z);
+  if (b === 'desert') {
+    // Flat-topped mesas with steep sides.
+    const f = fbm(x / 75, z / 75, 61, 3);
+    h = h * 0.6 + 16 * smoothstep(0.56, 0.6, f) + 8 * smoothstep(0.66, 0.69, f);
+  } else if (b === 'swamp') {
+    const f = fbm(x / 30, z / 30, 77, 3);
+    h = 0.25 + roll * 0.25 - smoothstep(0.42, 0.34, f) * 1.6;     // shallow ponds
+  }
+  for (const m of HILLS) {
+    const t = smoothstep(m.r, 0, Math.hypot(x - m.x, z - m.z));
+    h += m.h * Math.pow(t, 1.4) * (0.85 + 0.3 * fbm(x / 50, z / 50, 13, 3));
+  }
+  h = lerp(-7, h, land);
+  // Places sit on flat ground at their build level.
   for (const p of POIS) {
     const pd = Math.hypot(x - p.x, z - p.z);
-    const t = smoothstep(p.r + 2, p.r + 34, pd);
-    h = lerp(-0.04, h, t);
+    h = lerp(poiY(p) - 0.04, h, smoothstep(p.r + 2, p.r + 34, pd));
   }
+  for (const p of POIS) if (p.lake) {
+    const pd = Math.hypot(x - p.x, z - p.z);
+    h = Math.min(h, lerp(-4.5, h, smoothstep(p.lake - 6, p.lake + 10, pd)));
+  }
+  const rd = distToRiver(x, z);
+  if (rd < RIVER_W + 10) h = Math.min(h, lerp(-2.6, h, smoothstep(RIVER_W - 3, RIVER_W + 10, rd)));
   return h;
 }
 
@@ -34,6 +55,7 @@ export function initTerrain() {
       let h = rawHeight(x, z);
       const rd = distToRoad(x, z);
       ROAD[j * N + i] = rd;
+      RIV[j * N + i] = distToRiver(x, z);
       if (rd < 6 && h > 0) h = lerp(Math.min(h, 1.2 + h * 0.3), h, smoothstep(3, 6, rd));
       H[j * N + i] = h;
     }
@@ -69,6 +91,38 @@ export function rayTerrain(o, d, max) {
   return Infinity;
 }
 
+// ---------- colours ----------
+const C = (h) => new THREE.Color(h);
+const PAL = {
+  sand: C('#e8d39a'), wet: C('#b9a46e'), grass: C('#6fbf4a'), grass2: C('#4f9e3c'), rock: C('#8d8f86'),
+  lot: C('#a7a089'), desert: C('#e0a865'), desert2: C('#cf8f50'), mesa: C('#b86a42'),
+  swamp: C('#5f7a3c'), swamp2: C('#4c5a2e'), mud: C('#6b5a3a'), snow: C('#f1f5f9'), river: C('#8fa66b'),
+};
+function groundColor(x, z, y, ny, out) {
+  const b = biome(x, z);
+  const i = clamp(Math.round((x + HALF) / STEP), 0, SEG), j = clamp(Math.round((z + HALF) / STEP), 0, SEG);
+  if (y < WATER_Y + 0.1) return out.copy(b === 'swamp' ? PAL.mud : PAL.wet);
+  const nearPoi = POIS.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 30);
+  if (b === 'desert') {
+    out.copy(PAL.desert).lerp(PAL.desert2, fbm(x / 30, z / 30, 9, 2));
+    if (ny < 0.85) out.lerp(PAL.mesa, smoothstep(0.85, 0.6, ny));
+  } else if (b === 'swamp') {
+    out.copy(PAL.swamp).lerp(PAL.swamp2, fbm(x / 20, z / 20, 9, 2));
+    if (y < 0.1) out.lerp(PAL.mud, 0.6);
+  } else if (y < 0.9 && !nearPoi && RIV[j * N + i] > RIVER_W + 6) out.copy(PAL.sand);
+  else {
+    out.copy(PAL.grass).lerp(PAL.grass2, fbm(x / 25, z / 25, 9, 2));
+    if (ny < 0.8) out.lerp(PAL.rock, smoothstep(0.8, 0.6, ny));
+  }
+  if (RIV[j * N + i] < RIVER_W + 4 && b !== 'desert') out.lerp(PAL.river, 0.5);
+  if (y > SNOW_Y - 4) out.lerp(PAL.snow, smoothstep(SNOW_Y - 4, SNOW_Y + 4, y) * (ny > 0.55 ? 1 : 0.4));
+  for (const q of POIS) {
+    const pd = Math.hypot(q.x - x, q.z - z);
+    if (pd < q.r + 4 && !(q.lake && pd < q.lake + 4)) out.lerp(q.base > 8 ? PAL.snow : PAL.lot, 0.55 * smoothstep(q.r + 4, q.r - 6, pd));
+  }
+  return out;
+}
+
 export function buildTerrain(scene) {
   const geo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
@@ -79,26 +133,11 @@ export function buildTerrain(scene) {
   const p = flat.attributes.position, nrm = flat.attributes.normal;
   const col = new Float32Array(p.count * 3);
   const c = new THREE.Color();
-  const sand = new THREE.Color('#e8d39a'), wet = new THREE.Color('#b9a46e');
-  const grass = new THREE.Color('#6fbf4a'), grass2 = new THREE.Color('#4f9e3c');
-  const rock = new THREE.Color('#8d8f86'), road = new THREE.Color('#5d5f63'), lot = new THREE.Color('#a7a089');
   for (let k = 0; k < p.count; k += 3) {
     const x = (p.getX(k) + p.getX(k + 1) + p.getX(k + 2)) / 3;
     const z = (p.getZ(k) + p.getZ(k + 1) + p.getZ(k + 2)) / 3;
     const y = (p.getY(k) + p.getY(k + 1) + p.getY(k + 2)) / 3;
-    const ny = nrm.getY(k);
-    const i = clamp(Math.round((x + HALF) / STEP), 0, SEG), j = clamp(Math.round((z + HALF) / STEP), 0, SEG);
-    const rd = ROAD[j * N + i];
-    if (y < WATER_Y + 0.1) c.copy(wet);
-    else if (y < 0.9 && !POIS.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 30)) c.copy(sand);
-    else {
-      c.copy(grass).lerp(grass2, fbm(x / 25, z / 25, 9, 2));
-      if (ny < 0.8) c.lerp(rock, smoothstep(0.8, 0.6, ny));
-    }
-    for (const q of POIS) {
-      const pd = Math.hypot(q.x - x, q.z - z);
-      if (pd < q.r + 4) c.lerp(lot, 0.55 * smoothstep(q.r + 4, q.r - 6, pd));
-    }
+    groundColor(x, z, y, nrm.getY(k), c);
     c.offsetHSL(0, 0, (noise(x * 0.7, z * 0.7, 2) - 0.5) * 0.04);
     for (let v = 0; v < 3; v++) col.set([c.r, c.g, c.b], (k + v) * 3);
   }
@@ -107,7 +146,7 @@ export function buildTerrain(scene) {
   mesh.receiveShadow = true;
   scene.add(mesh);
 
-  // Roads: ribbons laid over the ground.
+  // Roads: ribbons laid over the ground; flat across water, where bridges stand.
   const rp = [], ri = [];
   for (const [a, b] of ROADS) {
     const len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(len / 3);
@@ -117,7 +156,7 @@ export function buildTerrain(scene) {
       const x = a.x + (b.x - a.x) * k / n, z = a.z + (b.z - a.z) * k / n;
       for (const s of [-1, 1]) {
         const vx = x + nx * s, vz = z + nz * s;
-        rp.push(vx, Math.max(height(vx, vz), height(x, z)) + 0.07, vz);
+        rp.push(vx, Math.max(height(vx, vz), height(x, z), 0) + 0.07, vz);
       }
       if (k < n) { const i = base + k * 2; ri.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }
     }
@@ -140,15 +179,30 @@ export function buildTerrain(scene) {
   return { mesh, water };
 }
 
-// Colours for the minimap, sampled from the same rules as the mesh.
+// Colours for the minimap, from the same rules as the mesh.
+const mc = new THREE.Color();
 export function terrainColorAt(x, z) {
   const h = height(x, z);
   if (h < WATER_Y) return h < -3 ? '#1f7fb8' : '#2a9fd6';
   const fx = clamp(Math.round((x + HALF) / STEP), 0, SEG), fz = clamp(Math.round((z + HALF) / STEP), 0, SEG);
   if (ROAD[fz * N + fx] < 3.6) return '#6b6d70';
-  for (const q of POIS) if (Math.hypot(q.x - x, q.z - z) < q.r) return '#b8b096';
-  if (h < 0.9) return '#e8d39a';
-  const g = fbm(x / 25, z / 25, 9, 2);
-  if (h > 14) return '#8d8f86';
-  return g > 0.5 ? '#4f9e3c' : '#62b445';
+  const e = 2;
+  const ny = 1 / Math.hypot(1, (height(x + e, z) - height(x - e, z)) / (2 * e), (height(x, z + e) - height(x, z - e)) / (2 * e));
+  groundColor(x, z, h, ny, mc);
+  // Shade by height so hills read on the map.
+  mc.offsetHSL(0, 0, clamp(h / 200, -0.05, 0.15));
+  return '#' + mc.getHexString();
+}
+
+// Places where a road crosses water: [{ x, z, ax, az }] along each crossing.
+export function roadWaterPoints() {
+  const out = [];
+  for (const [a, b] of ROADS) {
+    const len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(len / 2);
+    for (let k = 0; k <= n; k++) {
+      const x = a.x + (b.x - a.x) * k / n, z = a.z + (b.z - a.z) * k / n;
+      if (height(x, z) < 0.2) out.push({ x, z, dx: (b.x - a.x) / len, dz: (b.z - a.z) / len });
+    }
+  }
+  return out;
 }

@@ -108,12 +108,16 @@ export function initStructures(scene) {
   const carGeo = new THREE.BoxGeometry(1, 1, 1);
   const flat = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
   propPools = {
-    trunk: new Pool(scene, trunkGeo, flat(0x7a5232), 2600),
-    pine: new Pool(scene, pineGeo, flat(0x2f7d3b), 1600),
-    round: new Pool(scene, roundGeo, flat(0x58a43a), 1200),
-    rock: new Pool(scene, rockGeo, flat(0x9a9a92), 600),
-    car: new Pool(scene, carGeo, flat(0xffffff), 200),
-    carTop: new Pool(scene, carGeo, flat(0xffffff), 200),
+    trunk: new Pool(scene, trunkGeo, flat(0x7a5232), 5200),
+    pine: new Pool(scene, pineGeo, flat(0x2f7d3b), 3200),
+    pineSnow: new Pool(scene, pineGeo, flat(0xe6eef2), 900),
+    round: new Pool(scene, roundGeo, flat(0x58a43a), 2400),
+    roundDark: new Pool(scene, roundGeo, flat(0x3f6430), 700),
+    deadTrunk: new Pool(scene, trunkGeo, flat(0x4d4136), 500),
+    cactus: new Pool(scene, new THREE.CylinderGeometry(0.32, 0.36, 1, 8).translate(0, 0.5, 0), flat(0x3f8f4a), 1800),
+    rock: new Pool(scene, rockGeo, flat(0x9a9a92), 1100),
+    car: new Pool(scene, carGeo, flat(0xffffff), 400),
+    carTop: new Pool(scene, carGeo, flat(0xffffff), 400),
   };
   propPools.car.color(0, tmpCol.set(1, 1, 1));
   propPools.carTop.color(0, tmpCol.set(1, 1, 1));
@@ -250,17 +254,35 @@ export function addProp(kind, x, z, s, opt = {}) {
   const y = height(x, z);
   const pr = { id: nextId++, kind: 'prop', type: kind, x, z, y, s, cells: [], stamp: 0, insts: [] };
   if (kind === 'tree') {
-    const pine = opt.pine;
+    const pine = opt.pine, crown = pine ? (opt.snow ? 'pineSnow' : 'pine') : (opt.dark ? 'roundDark' : 'round');
     pr.r = 0.45 * s; pr.h = 9 * s; pr.maxHp = pr.hp = 160; pr.mat = 0;
     const ti = propPools.trunk.alloc();
     tmpObj.rotation.set(0, 0, 0); tmpObj.rotation.order = 'XYZ';
     tmpObj.position.set(x, y - 0.3, z); tmpObj.scale.set(s, pine ? 3.2 * s : 3.6 * s, s); tmpObj.updateMatrix();
     propPools.trunk.set(ti, tmpObj.matrix); pr.insts.push(['trunk', ti]);
-    const ci = (pine ? propPools.pine : propPools.round).alloc();
+    const ci = propPools[crown].alloc();
     if (pine) { tmpObj.position.set(x, y + 1.8 * s, z); tmpObj.scale.set(2.6 * s, 7.5 * s, 2.6 * s); }
     else { tmpObj.position.set(x, y + 4.6 * s, z); tmpObj.scale.set(2.9 * s, 2.5 * s, 2.9 * s); tmpObj.rotation.y = x; }
     tmpObj.updateMatrix();
-    (pine ? propPools.pine : propPools.round).set(ci, tmpObj.matrix); pr.insts.push([pine ? 'pine' : 'round', ci]);
+    propPools[crown].set(ci, tmpObj.matrix); pr.insts.push([crown, ci]);
+  } else if (kind === 'deadtree') {
+    pr.r = 0.4 * s; pr.h = 7 * s; pr.maxHp = pr.hp = 100; pr.mat = 0;
+    for (const [ox, oy, sx, sy, rz] of [[0, -0.3, 0.8, 5.5, 0], [0.5, 3, 0.4, 2.2, -0.7], [-0.4, 3.6, 0.35, 1.8, 0.8]]) {
+      const ti = propPools.deadTrunk.alloc();
+      tmpObj.rotation.set(0, x, rz); tmpObj.position.set(x + ox * s, y + oy * s, z); tmpObj.scale.set(sx * s, sy * s, sx * s); tmpObj.updateMatrix();
+      propPools.deadTrunk.set(ti, tmpObj.matrix); pr.insts.push(['deadTrunk', ti]);
+    }
+  } else if (kind === 'cactus') {
+    pr.r = 0.45 * s; pr.h = 4 * s; pr.maxHp = pr.hp = 120; pr.mat = 0;
+    const yaw = x * 1.7;
+    for (const [ox, oy, h, rz] of [[0, -0.2, 3.8, 0], [0.55, 1.4, 1.3, 0], [-0.5, 1.9, 1.1, 0], [0.3, 1.4, 0.6, -Math.PI / 2], [-0.25, 1.9, 0.5, Math.PI / 2]]) {
+      const ci = propPools.cactus.alloc();
+      tmpObj.rotation.set(0, yaw, rz);
+      tmpObj.position.set(x + Math.cos(yaw) * ox * s, y + oy * s, z - Math.sin(yaw) * ox * s);
+      tmpObj.scale.set(rz ? 0.7 * s : (oy > 0 ? 0.75 : 1) * s, h * s, rz ? 0.7 * s : (oy > 0 ? 0.75 : 1) * s);
+      tmpObj.updateMatrix();
+      propPools.cactus.set(ci, tmpObj.matrix); pr.insts.push(['cactus', ci]);
+    }
   } else if (kind === 'rock') {
     pr.r = 1.3 * s; pr.h = 1.7 * s; pr.maxHp = pr.hp = 300; pr.mat = 1;
     const ri = propPools.rock.alloc();

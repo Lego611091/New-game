@@ -58,7 +58,7 @@ const chests = [];
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const obj = new THREE.Object3D(), col = new THREE.Color();
 let free = [], beamFree = [], used = 0, beamUsed = 0;
-const LCAP = 2600;
+const LCAP = 4500;
 
 export function initLoot(scene) {
   const mk = (geo, mat, cap, shadow) => {
@@ -72,9 +72,9 @@ export function initLoot(scene) {
   boxMesh = mk(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x222222 }), LCAP, true);
   beamMesh = mk(new THREE.CylinderGeometry(0.12, 0.35, 1, 8, 1, true).translate(0, 0.5, 0),
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), LCAP, false);
-  chestMesh = mk(new THREE.BoxGeometry(1.1, 0.7, 0.7), new THREE.MeshLambertMaterial({ color: 0xd9a63a, emissive: 0x3a2a00 }), 500, true);
-  lidMesh = mk(new THREE.BoxGeometry(1.15, 0.22, 0.75), new THREE.MeshLambertMaterial({ color: 0x9b6b1e, emissive: 0x2a1a00 }), 500, true);
-  ammoMesh = mk(new THREE.BoxGeometry(0.9, 0.5, 0.55), new THREE.MeshLambertMaterial({ color: 0x5d6b3a }), 500, true);
+  chestMesh = mk(new THREE.BoxGeometry(1.1, 0.7, 0.7), new THREE.MeshLambertMaterial({ color: 0xd9a63a, emissive: 0x3a2a00 }), 900, true);
+  lidMesh = mk(new THREE.BoxGeometry(1.15, 0.22, 0.75), new THREE.MeshLambertMaterial({ color: 0x9b6b1e, emissive: 0x2a1a00 }), 900, true);
+  ammoMesh = mk(new THREE.BoxGeometry(0.9, 0.5, 0.55), new THREE.MeshLambertMaterial({ color: 0x5d6b3a }), 900, true);
 }
 
 export function clearLoot() {
@@ -122,6 +122,7 @@ export function lootNear(x, z, r, fn) {
 
 let chestN = 0, ammoN = 0;
 export function addChest(x, y, z, yaw, ammo = false) {
+  if ((ammo ? ammoN : chestN) >= 900) return { pos: new THREE.Vector3(x, y, z), open: true, ammo, inst: 0 };
   const c = { pos: new THREE.Vector3(x, y, z), yaw, open: false, ammo, inst: ammo ? ammoN++ : chestN++ };
   obj.position.set(x, y + (ammo ? 0.25 : 0.35), z); obj.rotation.set(0, yaw, 0); obj.scale.set(1, 1, 1); obj.updateMatrix();
   (ammo ? ammoMesh : chestMesh).setMatrixAt(c.inst, obj.matrix);
@@ -172,6 +173,6 @@ export function supplyChest(x, y, z) {
   return c;
 }
 export function resetChestColors() {
-  for (let i = 0; i < 500; i++) chestMesh.setColorAt(i, col.set(0xffffff));
+  for (let i = 0; i < 900; i++) chestMesh.setColorAt(i, col.set(0xffffff));
   chestMesh.instanceColor.needsUpdate = true;
 }

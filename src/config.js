@@ -1,7 +1,7 @@
 // Tunable game data. Distances are metres, times are seconds.
 
-export const WORLD = 1100;          // terrain square side
-export const ISLAND_R = 470;        // rough coastline radius
+export const WORLD = 1500;          // terrain square side
+export const ISLAND_R = 620;        // rough coastline radius
 export const WATER_Y = -0.6;
 
 export const CELL = 4;              // build grid, horizontal
@@ -75,9 +75,9 @@ export const STORM = [
   [150, 120, 1], [90, 80, 1], [70, 60, 2], [60, 50, 5],
   [45, 40, 8], [30, 35, 10], [20, 30, 10], [15, 45, 10],
 ];
-export const STORM_R = [300, 190, 120, 70, 38, 18, 6, 0];
+export const STORM_R = [400, 250, 150, 85, 45, 20, 7, 0];
 export const QUICK_SCALE = 0.45;
 
 export const BOTS = 99;
-export const BUS_TIME = 70;
+export const BUS_TIME = 85;
 export const BUS_HEIGHT = 170;
