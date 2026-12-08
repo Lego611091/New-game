@@ -25,7 +25,7 @@ Play online: https://lego611091.github.io/New-game/ (built and deployed by
 | 1–5, F, wheel | Inventory slots, pickaxe |
 | Q / C / V | Build wall / floor / ramp (RMB cycles wood, brick, metal) |
 | E, R, G | Pick up or open, reload, drop |
-| M | Full map |
+| B, M | Dance, full map |
 
 ## Code layout
 
@@ -42,9 +42,10 @@ src/
   storm.js           circle phases, damage, supply drops
   bus.js             the drop blimp
   fx.js, audio.js    effects and synthesized sound
-  entities/          actor physics, instanced character models
+  entities/          actor physics, outfits, jointed instanced characters
   world/             terrain, places and roads, structures, map generation
   ui/hud.js          DOM HUD, minimap, full map
+  ui/lobby.js        lobby stage, locker, career stats, matchmaking countdown
 public/              index.html and style.css, copied into dist/
 scripts/build.js     esbuild bundle and dev server
 ```

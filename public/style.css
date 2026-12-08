@@ -104,3 +104,48 @@ button:disabled { opacity: .5; cursor: wait; }
 kbd { font: 800 12px Nunito, sans-serif; background: var(--ink); color: #fff; border-radius: 5px; padding: 1px 6px; }
 .note, #record, #loading { font-size: 14px; color: #4a5672; margin: 8px 0 0; }
 @media (max-width: 600px) { h1 { font-size: 46px; } .keys { grid-template-columns: minmax(0, 1fr); } #bars { width: 200px; } .slot { width: 48px; height: 48px; } }
+
+/* ---------- lobby ---------- */
+#lobby { position: fixed; inset: 0; color: #fff; pointer-events: none; }
+#lobby > * { pointer-events: auto; }
+.topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 28px; padding: 14px 24px; background: linear-gradient(rgba(10, 16, 40, .75), transparent); flex-wrap: wrap; }
+.logo { font: 34px/0.9 "Lilita One", sans-serif; text-shadow: 0 3px 0 rgba(0, 0, 0, .3); }
+.logo span { display: block; font-size: 20px; color: var(--sun); }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.tab { background: transparent; color: rgba(255, 255, 255, .75); font: 22px "Lilita One", sans-serif; padding: 8px 16px; border-radius: 10px; box-shadow: none; }
+.tab.on { color: var(--ink); background: #fff; }
+.tab:hover:not(.on) { color: #fff; background: rgba(255, 255, 255, .12); }
+.nameplate { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); text-align: center; text-shadow: 0 2px 6px rgba(0, 0, 0, .6); pointer-events: none; }
+.nameplate b { display: block; font: 30px "Lilita One", sans-serif; }
+.nameplate span { font-size: 15px; color: var(--sun); }
+.drag { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); margin: 0; font-size: 13px; opacity: .7; pointer-events: none; }
+.panel { position: absolute; left: 24px; top: 104px; width: min(340px, calc(100vw - 48px)); max-height: calc(100vh - 220px); overflow: auto; background: rgba(10, 16, 40, .72); border-radius: 16px; padding: 16px 18px; backdrop-filter: blur(6px); }
+.panel.wide { width: min(460px, calc(100vw - 48px)); }
+.panel h3 { margin: 4px 0 10px; font: 22px "Lilita One", sans-serif; }
+.panel .note { color: rgba(255, 255, 255, .7); font-size: 13px; margin: 10px 0 0; }
+.mode { border: 3px solid transparent; background: rgba(255, 255, 255, .08); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+.mode b { display: block; font: 20px "Lilita One", sans-serif; }
+.mode span { font-size: 13px; opacity: .8; }
+.mode.on { border-color: var(--sun); background: rgba(255, 210, 63, .14); }
+.outfits { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.outfit { position: relative; border-radius: 12px; padding: 8px 6px 6px; background: rgba(255, 255, 255, .08); border: 3px solid transparent; cursor: pointer; text-align: center; font-size: 12px; }
+.outfit.on { border-color: var(--sun); }
+.outfit .sw { height: 54px; border-radius: 8px; margin-bottom: 5px; display: grid; grid-template-rows: 1fr 1.2fr 1fr; overflow: hidden; }
+.skins { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.skins button { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; border: 3px solid transparent; box-shadow: none; }
+.skins button.on { border-color: var(--sun); }
+.career { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.career div { background: rgba(255, 255, 255, .08); border-radius: 12px; padding: 10px 12px; }
+.career b { display: block; font: 28px "Lilita One", sans-serif; color: var(--sun); }
+#lobby .keys { color: #fff; margin: 0; }
+#lobby kbd { background: #fff; color: var(--ink); }
+.playbox { position: absolute; right: 28px; bottom: 28px; display: grid; gap: 8px; justify-items: end; }
+button.big { font-size: 40px; padding: 14px 64px; border-radius: 16px; }
+button.small { font-size: 18px; padding: 8px 18px; min-height: 44px; }
+#queue { background: rgba(10, 16, 40, .8); border-radius: 12px; padding: 10px 16px; text-align: right; }
+#queue b { display: block; font: 22px "Lilita One", sans-serif; }
+#queue span { font-size: 14px; opacity: .85; }
+.playbox #loading { color: #fff; opacity: .8; margin: 0; }
+@media (max-width: 700px) { .panel { top: 140px; max-height: 40vh; } .nameplate { bottom: 130px; } button.big { font-size: 30px; padding: 12px 40px; } }
+.emoteBtn { position: absolute; left: 24px; bottom: 24px; }
+@media (max-width: 700px) { .emoteBtn { bottom: 120px; } }

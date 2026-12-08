@@ -37,6 +37,7 @@ export class Actor {
     this.kills = 0; this.place = 0;
     this.lastHit = 0; this.lastShooter = null;
     this.ads = false;
+    this.emoteT = 0;
   }
 
   get alive() { return this.state !== 'dead' && this.state !== 'bus'; }

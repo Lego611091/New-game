@@ -70,6 +70,7 @@ function onKey(code) {
   if (code === 'KeyR') startReload(p);
   if (code === 'KeyE') interact(p);
   if (code === 'KeyG') dropSelected(p);
+  if (code === 'KeyB' && p.grounded) { p.emoteT = p.emoteT > 0 ? 0 : 6; ctl.buildType = -1; p.heal = null; }
 }
 
 function dropSelected(p) {
@@ -143,6 +144,7 @@ export function updatePlayer(dt, camera) {
   mx /= n; mz /= n;
   const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
   const wx = mx * c + mz * s, wz = -mx * s + mz * c;
+  if (p.emoteT > 0) { p.emoteT -= dt; if (Math.hypot(mx, mz) > 0 && (keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD')) || mouse.left || keys.has('Space')) p.emoteT = 0; }
   moveActor(p, wx, wz, keys.has('Space'), dt);
   if (p.fallDamage) { damageActor(p, p.fallDamage, null, false, 'fall'); p.fallDamage = 0; }
   if (p.state !== 'ground') { ctl.prompt = null; return; }

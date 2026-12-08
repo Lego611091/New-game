@@ -16,6 +16,8 @@ import { initBot, updateBot } from './bots.js';
 import { updateRockets } from './combat.js';
 import { initInput, requestLock, updatePlayer, updateCamera, ctl } from './player.js';
 import { initHud, updateHud, toast, feed, flashHurt, hitMarker, showHud, showMap } from './ui/hud.js';
+import { initLobby, updateLobby, showLobby, getLook, setLobbyReady } from './ui/lobby.js';
+import { randomLook } from './entities/characters.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -109,9 +111,7 @@ function boot() {
   G.onToast = (t, cls) => toast(t, cls);
   G.onPlayerHit = (head) => hitMarker(head);
   G.onPlayerHurt = () => flashHurt();
-  // Idle camera for the menu.
-  camera.position.set(120, 90, 160);
-  camera.lookAt(0, 0, -40);
+  initLobby((quick) => startMatch(quick));
 }
 
 function startMatch(quick) {
@@ -130,11 +130,11 @@ function startMatch(quick) {
   G.spectate = null;
   resetBus();
   resetStorm();
-  for (const a of actors) { a.reset(); if (!a.isPlayer) initBot(a); }
+  actors.forEach((a, i) => { a.reset(); assignLook(a, i, a.isPlayer ? getLook() : randomLook()); if (!a.isPlayer) initBot(a); });
   G.player.yaw = G.bus.yaw;
   G.phase = 'play';
   G.ended = false;
-  $('menu').hidden = true;
+  showLobby(false);
   $('end').hidden = true;
   showHud(true);
   requestLock();
@@ -157,30 +157,22 @@ function endMatch(won) {
   try { rec = { ...rec, ...JSON.parse(localStorage.getItem('stormfall3d-rec') || '{}') }; } catch { /* storage unavailable */ }
   rec.games++; rec.kills += p.kills; if (won) rec.wins++; rec.best = Math.min(rec.best, place);
   try { localStorage.setItem('stormfall3d-rec', JSON.stringify(rec)); } catch { /* ignore */ }
-  $('endTitle').textContent = won ? 'Victory Royale!' : `#${place}`;
+  $('endTitle').textContent = won ? 'Last One Standing!' : `#${place}`;
   $('endSub').textContent = won
     ? `Last one standing with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`
     : `You placed ${place} of 100 with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`;
   $('end').hidden = false;
   document.exitPointerLock?.();
-  showRecord(rec);
 }
 
-function showRecord(rec) {
-  if (!rec) { try { rec = JSON.parse(localStorage.getItem('stormfall3d-rec') || 'null'); } catch { rec = null; } }
-  $('record').textContent = rec && rec.games ? `Your record: ${rec.wins} win${rec.wins === 1 ? '' : 's'} in ${rec.games} game${rec.games === 1 ? '' : 's'}, ${rec.kills} eliminations, best place #${rec.best}.` : '';
-}
-
-$('playClassic').onclick = () => startMatch(false);
-$('playQuick').onclick = () => startMatch(true);
 $('again').onclick = () => startMatch(G.quick);
-$('toMenu').onclick = () => { $('end').hidden = true; $('menu').hidden = false; showHud(false); G.phase = 'menu'; hideBus(); showRecord(); };
+$('toMenu').onclick = () => { $('end').hidden = true; showHud(false); showMap(false); G.phase = 'menu'; hideBus(); showLobby(true); };
 $('paused').onclick = () => requestLock();
 canvas.addEventListener('click', () => { if (G.phase === 'play' && !ctl.locked) requestLock(); });
 document.addEventListener('pointerlockerror', () => { ctl.fallback = true; });
 
 // ---------- loop ----------
-let last = performance.now(), menuT = 0;
+let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -188,19 +180,15 @@ function frame(now) {
   const p = G.player;
   const paused = G.phase === 'play' && !ctl.locked && !ctl.fallback && !G.noPause;
   $('paused').hidden = !paused;
+  if (G.phase === 'menu') { updateLobby(renderer, dt, now / 1000); return; }
   if (G.phase === 'play' && !paused) step(dt);
-  else if (G.phase === 'menu') {
-    menuT += dt * 0.05;
-    camera.position.set(Math.cos(menuT) * 260, 110, Math.sin(menuT) * 260);
-    camera.lookAt(0, 0, 0);
-  }
-  if (G.phase !== 'menu') updateCamera(camera, dt);
-  drawCharacters(actors, camera.position, false);
+  updateCamera(camera, dt);
+  drawCharacters(actors, camera.position, now / 1000);
   updateLoot(now / 1000, camera.position);
   updateFx(G.phase === 'play' && !paused ? dt : 0);
-  if (G.phase !== 'menu') updateHud(dt);
+  updateHud(dt);
   // Sun shadows follow the camera's focus.
-  const focus = G.phase === 'menu' ? new THREE.Vector3() : p.state === 'bus' ? G.bus.pos : p.pos;
+  const focus = p.state === 'bus' ? G.bus.pos : p.pos;
   sun.target.position.copy(focus);
   sun.position.copy(focus).addScaledVector(SUN_DIR, 200);
   G.dome.position.copy(camera.position);
@@ -223,10 +211,9 @@ export function step(dt) {
 }
 const p = () => G.player;
 
+G.phase = 'menu';
 boot();
-$('loading').hidden = true;
-for (const b of ['playClassic', 'playQuick']) $(b).disabled = false;
-showRecord();
+setLobbyReady();
 requestAnimationFrame(frame);
 
 // Test hooks for automated checks.

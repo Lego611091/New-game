@@ -1,92 +1,284 @@
-// Blocky low-poly characters, drawn as one InstancedMesh per body part.
+// Human-proportioned characters with faces, hair and clothing, animated by a
+// small joint hierarchy. Each body part is one InstancedMesh shared by every
+// character, so 100 players cost a few dozen draw calls.
 import * as THREE from 'three';
 import { RARITY } from '../config.js';
+import { OUTFITS, SKIN_TONES, outfitById } from './outfits.js';
 
-const PARTS = {
-  leg: { size: [0.24, 0.9, 0.3], color: 0x2c3340 },
-  leg2: { size: [0.24, 0.9, 0.3], color: 0x2c3340 },
-  torso: { size: [0.62, 0.72, 0.38], color: 0xffffff },
-  head: { size: [0.44, 0.44, 0.44], color: 0xf2c79b },
-  arms: { size: [0.72, 0.17, 0.62], color: 0xffffff },
-  pack: { size: [0.46, 0.5, 0.2], color: 0x5b4632 },
-  gun: { size: [0.13, 0.17, 0.95], color: 0xffffff },
-  pickHandle: { size: [0.08, 0.08, 1.05], color: 0x6b4a2b },
-  pickHead: { size: [0.7, 0.14, 0.14], color: 0x9ba7b4 },
-  glider: { size: [3.2, 0.1, 1.4], color: 0xffffff },
-};
-const SKIN = [0xf2c79b, 0xd9a273, 0xa86f45, 0x7a4b2c, 0xffd9b8];
-const CAP = 110;
+const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
+const sphere = (r = 1) => new THREE.SphereGeometry(r, 14, 10);
+const box = () => new THREE.BoxGeometry(1, 1, 1);
 
-const pools = {};
-const M = new THREE.Matrix4(), R = new THREE.Matrix4(), S = new THREE.Matrix4(), TM = new THREE.Matrix4();
-const ROOT = new THREE.Matrix4(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+// slot: which outfit colour the part takes.
+function partDefs() {
+  return {
+    pelvis: { geo: new THREE.CylinderGeometry(0.155, 0.145, 0.2, 14), slot: 'pants', scale: [1, 1, 0.68] },
+    torso: { geo: new THREE.CylinderGeometry(0.19, 0.155, 0.44, 14), slot: 'shirt', scale: [1, 1, 0.62] },
+    shoulders: { geo: capsule(0.075, 0.3).rotateZ(Math.PI / 2), slot: 'shirt', scale: [1, 1, 0.9] },
+    neck: { geo: new THREE.CylinderGeometry(0.048, 0.055, 0.12, 10), slot: 'skin' },
+    head: { geo: sphere(), slot: 'skin', scale: [0.102, 0.122, 0.112] },
+    jaw: { geo: sphere(), slot: 'skin', scale: [0.085, 0.07, 0.09] },
+    ear: { geo: sphere(), slot: 'skin', scale: [0.018, 0.032, 0.022], pair: true },
+    eye: { geo: sphere(), slot: 'eyeWhite', scale: [0.019, 0.014, 0.01], pair: true },
+    pupil: { geo: sphere(), slot: 'pupil', scale: [0.009, 0.009, 0.006], pair: true },
+    brow: { geo: box(), slot: 'hair', scale: [0.038, 0.008, 0.01], pair: true },
+    nose: { geo: sphere(), slot: 'skin', scale: [0.016, 0.026, 0.022] },
+    mouth: { geo: box(), slot: 'lip', scale: [0.042, 0.009, 0.008] },
+    hairShort: { geo: sphere(), slot: 'hair', scale: [0.11, 0.09, 0.12] },
+    hairLong: { geo: sphere(), slot: 'hair', scale: [0.115, 0.1, 0.125] },
+    hairBack: { geo: capsule(0.09, 0.14), slot: 'hair', scale: [1.05, 1, 0.55] },
+    hairBuzz: { geo: sphere(), slot: 'hair', scale: [0.105, 0.085, 0.115] },
+    hairBun: { geo: sphere(), slot: 'hair', scale: [0.055, 0.05, 0.055] },
+    beanie: { geo: sphere(), slot: 'hat', scale: [0.115, 0.095, 0.122] },
+    capTop: { geo: sphere(), slot: 'hat', scale: [0.112, 0.07, 0.12] },
+    capBrim: { geo: new THREE.CylinderGeometry(1, 1, 1, 16, 1, false, Math.PI * 0.5, Math.PI), slot: 'hat', scale: [0.11, 0.012, 0.13] },
+    upperArm: { geo: capsule(0.056, 0.2), slot: 'sleeve', pair: true },
+    forearm: { geo: capsule(0.047, 0.18), slot: 'cuff', pair: true },
+    hand: { geo: sphere(), slot: 'skin', scale: [0.042, 0.07, 0.028], pair: true },
+    thigh: { geo: capsule(0.083, 0.3), slot: 'pants', pair: true },
+    shin: { geo: capsule(0.062, 0.31), slot: 'pants', pair: true },
+    foot: { geo: box(), slot: 'shoes', scale: [0.1, 0.075, 0.25], pair: true },
+    pack: { geo: new THREE.BoxGeometry(0.3, 0.38, 0.14), slot: 'pack' },
+    gun: { geo: box(), slot: 'gun', scale: [0.07, 0.1, 0.72] },
+    gunGrip: { geo: box(), slot: 'gunDark', scale: [0.05, 0.14, 0.07] },
+    pickHandle: { geo: new THREE.CylinderGeometry(0.018, 0.022, 0.8, 8), slot: 'wood' },
+    pickHead: { geo: new THREE.ConeGeometry(0.035, 0.5, 8).rotateZ(Math.PI / 2), slot: 'steel' },
+    glider: { geo: new THREE.SphereGeometry(1, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2.6), slot: 'accent', scale: [1.7, 0.55, 1.0] },
+  };
+}
+const FIXED = { eyeWhite: '#f5f5f5', pupil: '#1d1a18', lip: '#9c5a4e', wood: '#7a5230', steel: '#9aa6b2', gunDark: '#2b2f36' };
+
+const M = new THREE.Matrix4(), T = new THREE.Matrix4(), S = new THREE.Matrix4(), R = new THREE.Matrix4();
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const col = new THREE.Color();
-
-export function initCharacters(scene) {
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  for (const k in PARTS) {
-    const m = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial({ color: 0xffffff }), CAP);
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    m.castShadow = true;
-    m.frustumCulled = false;
-    for (let i = 0; i < CAP; i++) { m.setMatrixAt(i, ZERO); m.setColorAt(i, col.set(PARTS[k].color)); }
-    scene.add(m);
-    pools[k] = m;
-  }
-}
-
-export function assignLook(a, idx) {
-  a.slot = idx;
-  pools.torso.setColorAt(idx, col.set(a.outfit));
-  pools.arms.setColorAt(idx, col.set(a.outfit).multiplyScalar(0.8));
-  pools.head.setColorAt(idx, col.set(SKIN[idx % SKIN.length]));
-  pools.glider.setColorAt(idx, col.set(a.outfit).lerp(new THREE.Color(0xffffff), 0.35));
-  for (const k in pools) pools[k].instanceColor.needsUpdate = true;
-}
-
-function put(part, idx, pivot, rotX, off, extra) {
-  const s = PARTS[part].size;
-  M.copy(ROOT).multiply(TM.makeTranslation(pivot[0], pivot[1], pivot[2]));
-  if (rotX) M.multiply(R.makeRotationX(rotX));
-  if (extra) M.multiply(extra);
-  M.multiply(TM.makeTranslation(off[0], off[1], off[2])).multiply(S.makeScale(s[0], s[1], s[2]));
-  pools[part].setMatrixAt(idx, M);
-}
-function hide(idx) { for (const k in pools) pools[k].setMatrixAt(idx, ZERO); }
-
 const Q = new THREE.Quaternion(), V = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
+const tr = (x, y, z) => T.makeTranslation(x, y, z);
+const rx = (a) => R.makeRotationX(a);
+const ry = (a) => R.makeRotationY(a);
+const rz = (a) => R.makeRotationZ(a);
 
-export function drawCharacters(actors, camPos, hidePlayer) {
-  for (const a of actors) {
-    const i = a.slot;
-    if (a.state === 'dead' || a.state === 'bus' || (a.isPlayer && hidePlayer) ||
-        (!a.isPlayer && camPos.distanceToSquared(a.pos) > 420 * 420)) { hide(i); continue; }
-    const air = a.state === 'sky';
-    Q.setFromAxisAngle(V.set(0, 1, 0), a.yaw);
-    ROOT.compose(a.pos, Q, ONE);
-    if (air) ROOT.multiply(TM.makeTranslation(0, 1, 0)).multiply(R.makeRotationX(-1.2)).multiply(TM.makeTranslation(0, -1, 0));
-    const swing = a.state === 'ground' ? Math.sin(a.walk) * Math.min(1, a.moving / 4) * 0.7 : air ? 0.3 : 0;
-    put('leg', i, [-0.17, 0.9, 0], swing, [0, -0.45, 0]);
-    put('leg2', i, [0.17, 0.9, 0], -swing, [0, -0.45, 0]);
-    put('torso', i, [0, 1.26, 0], 0, [0, 0, 0]);
-    put('head', i, [0, 1.62, 0], 0, [0, 0.2, 0]);
-    put('pack', i, [0, 1.28, 0.28], 0, [0, 0, 0]);
-    const aim = -(a.pitch || 0) * 0.8;
-    const sw = a.swingT > 0 ? Math.sin((1 - a.swingT / 0.25) * Math.PI) * 1.4 : 0;
-    put('arms', i, [0, 1.42, 0], aim + sw, [0, 0, -0.3]);
-    const it = a.item;
-    if (a.sel === 0 || !it || it.kind !== 'gun') {
-      put('pickHandle', i, [0.2, 1.42, 0], aim + sw - 0.5, [0, 0.1, -0.75]);
-      put('pickHead', i, [0.2, 1.42, 0], aim + sw - 0.5, [0, 0.1, -1.25]);
-      pools.gun.setMatrixAt(i, ZERO);
-    } else {
-      if (it.rarity !== a._gunR) { pools.gun.setColorAt(i, col.set(RARITY[it.rarity].color).multiplyScalar(0.75)); pools.gun.instanceColor.needsUpdate = true; a._gunR = it.rarity; }
-      put('gun', i, [0.16, 1.42, 0], aim, [0, 0.08, -0.72]);
-      pools.pickHandle.setMatrixAt(i, ZERO); pools.pickHead.setMatrixAt(i, ZERO);
+// Joint frames reused every frame.
+const F = {};
+for (const k of ['root', 'pelvis', 'chest', 'neck', 'head', 'shL', 'shR', 'uaL', 'uaR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'thL', 'thR', 'knL', 'knR', 'anL', 'anR', 'aim', 'tmp']) F[k] = new THREE.Matrix4();
+
+export class CharacterRenderer {
+  constructor(scene, cap, opt = {}) {
+    this.cap = cap;
+    this.defs = partDefs();
+    this.pools = {};
+    this.looks = [];
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.02 });
+    for (const k in this.defs) {
+      const n = this.defs[k].pair ? cap * 2 : cap;
+      const m = new THREE.InstancedMesh(this.defs[k].geo, mat, n);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.castShadow = opt.shadows !== false && !['eye', 'pupil', 'brow', 'mouth', 'nose', 'ear'].includes(k);
+      m.receiveShadow = !!opt.receive;
+      m.frustumCulled = false;
+      for (let i = 0; i < n; i++) { m.setMatrixAt(i, ZERO); m.setColorAt(i, col.set(0xffffff)); }
+      scene.add(m);
+      this.pools[k] = m;
     }
-    if (a.state === 'glide') put('glider', i, [0, 2.9, 0], 0, [0, 0, 0]);
-    else pools.glider.setMatrixAt(i, ZERO);
   }
-  for (const k in pools) pools[k].instanceMatrix.needsUpdate = true;
+
+  // look: { outfit: id, skin: index }
+  setLook(slot, look) {
+    const o = outfitById(look.outfit);
+    const skin = SKIN_TONES[look.skin % SKIN_TONES.length];
+    const c = { ...FIXED, skin, hair: o.hairColor, hat: o.hatColor || o.hairColor, shirt: o.shirt, pants: o.pants, shoes: o.shoes, pack: o.pack, accent: o.accent, gun: '#8a929c' };
+    c.sleeve = o.sleeve === 'skin' ? skin : o.sleeve;
+    c.cuff = o.cuff === 'skin' ? skin : o.cuff;
+    this.looks[slot] = { o, c };
+    for (const k in this.defs) {
+      const d = this.defs[k];
+      const color = c[d.slot] || '#ff00ff';
+      if (d.pair) { this.pools[k].setColorAt(slot * 2, col.set(color)); this.pools[k].setColorAt(slot * 2 + 1, col.set(color)); }
+      else this.pools[k].setColorAt(slot, col.set(color));
+      this.pools[k].instanceColor.needsUpdate = true;
+    }
+  }
+
+  put(k, slot, frame, x, y, z, side = 0, extra = null) {
+    const d = this.defs[k];
+    M.copy(frame).multiply(tr(x, y, z));
+    if (extra) M.multiply(extra);
+    if (d.scale) M.multiply(S.makeScale(d.scale[0], d.scale[1], d.scale[2]));
+    this.pools[k].setMatrixAt(d.pair ? slot * 2 + side : slot, M);
+  }
+  hidePart(k, slot) {
+    const d = this.defs[k];
+    if (d.pair) { this.pools[k].setMatrixAt(slot * 2, ZERO); this.pools[k].setMatrixAt(slot * 2 + 1, ZERO); }
+    else this.pools[k].setMatrixAt(slot, ZERO);
+  }
+  hide(slot) { for (const k in this.defs) this.hidePart(k, slot); }
+  flush() { for (const k in this.pools) this.pools[k].instanceMatrix.needsUpdate = true; }
+
+  // Poses and draws one character. a needs pos, yaw, pitch, state, walk,
+  // moving, grounded, sel, item, swingT, emoteT, heal.
+  draw(a, slot, time) {
+    const look = this.looks[slot];
+    if (!look) return;
+    const p = pose(a, time);
+    Q.setFromAxisAngle(V.set(0, 1, 0), a.yaw);
+    F.root.compose(a.pos, Q, ONE);
+    if (p.body) F.root.multiply(tr(0, 0.95, 0)).multiply(rx(p.body)).multiply(tr(0, -0.95, 0));
+    F.pelvis.copy(F.root).multiply(tr(0, 0.95 + p.bob, 0)).multiply(ry(p.hipTwist)).multiply(rz(p.hipSway));
+    F.chest.copy(F.pelvis).multiply(tr(0, 0.1, 0)).multiply(rx(p.lean)).multiply(ry(p.twist));
+    F.neck.copy(F.chest).multiply(tr(0, 0.47, 0));
+    F.head.copy(F.neck).multiply(rx(p.headPitch)).multiply(ry(p.headYaw)).multiply(tr(0, 0.15, 0));
+    for (const [s, sign] of [['L', -1], ['R', 1]]) {
+      const arm = p['arm' + s];
+      F['sh' + s].copy(F.chest).multiply(tr(sign * 0.215, 0.39, 0));
+      F['ua' + s].copy(F['sh' + s]).multiply(rz(sign * arm.out)).multiply(rx(arm.pitch)).multiply(ry(arm.twist || 0));
+      F['el' + s].copy(F['ua' + s]).multiply(tr(0, -0.29, 0)).multiply(rx(arm.elbow));
+      F['ha' + s].copy(F['el' + s]).multiply(tr(0, -0.27, 0));
+      const leg = p['leg' + s];
+      F['hip' + s].copy(F.pelvis).multiply(tr(sign * 0.095, -0.05, 0));
+      F['th' + s].copy(F['hip' + s]).multiply(rz(sign * (leg.out || 0))).multiply(rx(leg.pitch));
+      F['kn' + s].copy(F['th' + s]).multiply(tr(0, -0.44, 0)).multiply(rx(leg.knee));
+      F['an' + s].copy(F['kn' + s]).multiply(tr(0, -0.43, 0)).multiply(rx(leg.ankle || 0));
+    }
+    const o = look.o;
+    this.put('pelvis', slot, F.pelvis, 0, 0, 0);
+    this.put('torso', slot, F.chest, 0, 0.21, 0);
+    this.put('shoulders', slot, F.chest, 0, 0.39, 0);
+    this.put('neck', slot, F.neck, 0, 0.02, 0);
+    this.put('head', slot, F.head, 0, 0.02, 0);
+    this.put('jaw', slot, F.head, 0, -0.045, -0.018);
+    this.put('nose', slot, F.head, 0, -0.005, -0.112);
+    this.put('mouth', slot, F.head, 0, -0.06, -0.098);
+    this.put('pack', slot, F.chest, 0, 0.22, 0.17);
+    for (const [side, sign] of [[0, -1], [1, 1]]) {
+      const s = side ? 'R' : 'L';
+      this.put('ear', slot, F.head, sign * 0.103, 0, 0.005, side);
+      this.put('eye', slot, F.head, sign * 0.04, 0.022, -0.098, side);
+      this.put('pupil', slot, F.head, sign * 0.04, 0.021, -0.107, side);
+      this.put('brow', slot, F.head, sign * 0.042, 0.05, -0.103, side, rz(sign * -0.12));
+      this.put('upperArm', slot, F['ua' + s], 0, -0.145, 0, side);
+      this.put('forearm', slot, F['el' + s], 0, -0.13, 0, side);
+      this.put('hand', slot, F['ha' + s], 0, -0.045, 0, side);
+      this.put('thigh', slot, F['th' + s], 0, -0.22, 0, side);
+      this.put('shin', slot, F['kn' + s], 0, -0.215, 0, side);
+      this.put('foot', slot, F['an' + s], 0, -0.04, -0.06, side);
+    }
+    // Hair and hats.
+    for (const k of ['hairShort', 'hairLong', 'hairBack', 'hairBuzz', 'hairBun', 'beanie', 'capTop', 'capBrim']) this.hidePart(k, slot);
+    if (o.hair === 'short') this.put('hairShort', slot, F.head, 0, 0.05, 0.008);
+    if (o.hair === 'long') { this.put('hairLong', slot, F.head, 0, 0.045, 0.012); this.put('hairBack', slot, F.head, 0, -0.06, 0.06); }
+    if (o.hair === 'buzz') this.put('hairBuzz', slot, F.head, 0, 0.045, 0.006);
+    if (o.hair === 'bun') { this.put('hairShort', slot, F.head, 0, 0.05, 0.008); this.put('hairBun', slot, F.head, 0, 0.1, 0.08); }
+    if (o.hat === 'beanie') { this.put('beanie', slot, F.head, 0, 0.068, 0.004); this.hidePart('hairShort', slot); this.hidePart('hairBuzz', slot); }
+    if (o.hat === 'cap') { this.put('capTop', slot, F.head, 0, 0.075, 0.004); this.put('capBrim', slot, F.head, 0, 0.07, -0.08); this.hidePart('hairShort', slot); }
+    // Held item.
+    const it = a.item;
+    if (a.state === 'ground' && it && it.kind === 'gun') {
+      if (it.rarity !== a._gunR) { this.pools.gun.setColorAt(slot, col.set(RARITY[it.rarity].color).multiplyScalar(0.8)); this.pools.gun.instanceColor.needsUpdate = true; a._gunR = it.rarity; }
+      F.aim.copy(F.chest).multiply(tr(0.12, 0.3, -0.05)).multiply(rx(p.aimPitch));
+      this.put('gun', slot, F.aim, 0, 0.02, -0.33);
+      this.put('gunGrip', slot, F.aim, 0, -0.07, -0.1);
+      this.hidePart('pickHandle', slot); this.hidePart('pickHead', slot);
+    } else if (a.state === 'ground' && (!it || a.sel === 0) && !a.emoteT) {
+      // Gripped near the end, hanging down past the hand; head at the bottom.
+      F.tmp.copy(F.haR).multiply(tr(0, -0.05, 0)).multiply(rx(0.35));
+      this.put('pickHandle', slot, F.tmp, 0, -0.3, 0);
+      this.put('pickHead', slot, F.tmp, 0, -0.68, 0, 0, rx(-0.35));
+      this.hidePart('gun', slot); this.hidePart('gunGrip', slot);
+    } else {
+      for (const k of ['gun', 'gunGrip', 'pickHandle', 'pickHead']) this.hidePart(k, slot);
+    }
+    if (a.state === 'glide') this.put('glider', slot, F.root, 0, 2.75, 0);
+    else this.hidePart('glider', slot);
+  }
 }
 
+// ---------- animation ----------
+const arm = (pitch, out, elbow, twist = 0) => ({ pitch, out, elbow, twist });
+const leg = (pitch, knee, ankle = 0, out = 0) => ({ pitch, knee, ankle, out });
+
+function pose(a, time) {
+  const p = { body: 0, bob: 0, hipTwist: 0, hipSway: 0, lean: 0, twist: 0, headPitch: 0, headYaw: 0, aimPitch: a.pitch || 0 };
+  const breathe = Math.sin(time * 2 + (a.id || 0)) * 0.015;
+  if (a.state === 'sky') {
+    p.body = -1.35;
+    p.armL = arm(0.2, 1.25, 0.5); p.armR = arm(0.2, 1.25, 0.5);
+    p.legL = leg(-0.15, -0.5, 0, 0.25); p.legR = leg(-0.15, -0.5, 0, 0.25);
+    p.headPitch = 0.9;
+    return p;
+  }
+  if (a.state === 'glide') {
+    p.armL = arm(Math.PI - 0.25, 0.35, 0.1); p.armR = arm(Math.PI - 0.25, 0.35, 0.1);
+    p.legL = leg(0.15 + Math.sin(time * 3) * 0.08, -0.25); p.legR = leg(0.1 - Math.sin(time * 3) * 0.08, -0.3);
+    return p;
+  }
+  if (a.emoteT > 0) return dance(p, time);
+  const amt = Math.min(1, (a.moving || 0) / 5.5);
+  const w = a.walk || 0;
+  const air = a.state === 'ground' && a.grounded === false;
+  // Legs.
+  if (air) {
+    p.legL = leg(0.55, -1.0, 0.3); p.legR = leg(0.2, -0.6, 0.2);
+  } else {
+    const s = Math.sin(w), c = Math.cos(w);
+    p.legL = leg(s * 0.62 * amt, -(0.08 + Math.max(0, -c) * 0.95) * amt - 0.04, Math.max(0, c) * 0.3 * amt);
+    p.legR = leg(-s * 0.62 * amt, -(0.08 + Math.max(0, c) * 0.95) * amt - 0.04, Math.max(0, -c) * 0.3 * amt);
+    p.bob = -Math.abs(Math.sin(w)) * 0.035 * amt + breathe * 0.3;
+    p.hipTwist = s * 0.12 * amt;
+  }
+  const pitch = a.pitch || 0;
+  p.lean = pitch * 0.3 - 0.06 * amt;
+  p.headPitch = pitch * 0.55;
+  const it = a.item;
+  if (it && it.kind === 'gun' && a.state === 'ground') {
+    // Rifle held at the shoulder, following the aim.
+    p.twist = -0.18;
+    p.armR = arm(1.15 + pitch * 0.7, 0.15, 0.75, 0.2);
+    p.armL = arm(1.35 + pitch * 0.7, -0.35, 0.55, -0.3);
+    p.aimPitch = pitch * 0.7;
+  } else if (it && it.kind === 'cons' && a.sel) {
+    p.armR = arm(0.9, 0.1, 1.2); p.armL = arm(0.9, -0.1, 1.2);
+    if (a.heal) { p.headPitch = -0.35; p.armL.pitch = 0.6 + Math.sin(time * 10) * 0.15; }
+  } else {
+    // Pickaxe: arm swing, or the chop.
+    const sw = a.swingT > 0 ? 1 - a.swingT / 0.25 : -1;
+    p.armL = arm(-Math.sin(w) * 0.5 * amt + 0.05, 0.08, 0.25 + 0.3 * amt);
+    p.armR = sw >= 0 ? arm(2.6 - sw * 2.4 + pitch, 0.1, 0.4 - sw * 0.3) : arm(Math.sin(w) * 0.5 * amt + 0.35, 0.1, 0.55);
+    if (sw >= 0) p.twist = -0.3 + sw * 0.5;
+  }
+  p.armL.out += breathe; p.armR.out += breathe;
+  return p;
+}
+
+function dance(p, time) {
+  const t = time * 4.2, s = Math.sin(t), c = Math.cos(t);
+  p.bob = -Math.abs(s) * 0.07;
+  p.hipSway = s * 0.12;
+  p.twist = s * 0.25;
+  p.headYaw = -s * 0.2;
+  p.headPitch = Math.abs(c) * 0.15;
+  p.armL = arm(1.4 + s * 1.2, 0.5 + c * 0.3, 1.1 - s * 0.5);
+  p.armR = arm(1.4 - s * 1.2, 0.5 - c * 0.3, 1.1 + s * 0.5);
+  p.legL = leg(Math.max(0, s) * 0.5, -Math.max(0, s) * 0.9);
+  p.legR = leg(Math.max(0, -s) * 0.5, -Math.max(0, -s) * 0.9);
+  return p;
+}
+
+// ---------- in-match wrapper ----------
+let world = null;
+export function initCharacters(scene) { world = new CharacterRenderer(scene, 110); }
+
+export function randomLook() {
+  return { outfit: OUTFITS[(Math.random() * OUTFITS.length) | 0].id, skin: (Math.random() * SKIN_TONES.length) | 0 };
+}
+export function assignLook(a, idx, look = randomLook()) {
+  a.slot = idx;
+  a.look = look;
+  world.setLook(idx, look);
+}
+
+export function drawCharacters(actors, camPos, time) {
+  for (const a of actors) {
+    if (a.state === 'dead' || a.state === 'bus' || (!a.isPlayer && camPos.distanceToSquared(a.pos) > 400 * 400)) { world.hide(a.slot); continue; }
+    world.draw(a, a.slot, time);
+  }
+  world.flush();
+}

@@ -42,24 +42,55 @@
 
 <div id="map" hidden><canvas id="bigmap" width="900" height="900"></canvas><p>M to close</p></div>
 
-<div id="menu" class="screen">
-  <div class="card">
-    <h1>Stormfall<br><span>Island</span></h1>
-    <p class="lead">Drop in. Loot up. Build fast. Be the last one standing out of 100.</p>
-    <div class="modes">
-      <button id="playClassic" class="go">Play</button>
-      <button id="playQuick" class="ghost">Quick storm</button>
-    </div>
-    <p id="loading">Building the island…</p>
+<div id="lobby">
+  <header class="topbar">
+    <div class="logo">Stormfall<span>Island</span></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab on" data-tab="play" role="tab">Play</button>
+      <button class="tab" data-tab="locker" role="tab">Locker</button>
+      <button class="tab" data-tab="career" role="tab">Career</button>
+      <button class="tab" data-tab="controls" role="tab">Controls</button>
+    </nav>
+  </header>
+  <div class="nameplate"><b id="lobbyName">You</b><span id="lobbyOutfit">Recruit</span></div>
+  <p class="drag">Drag to turn your character</p>
+  <button id="emote" class="ghost small emoteBtn">Dance</button>
+
+  <section class="panel" id="tab-play">
+    <h3>Mode</h3>
+    <div class="mode on" data-mode="classic"><b>Solo</b><span>100 players · full storm</span></div>
+    <div class="mode" data-mode="quick"><b>Quick Storm</b><span>100 players · faster circles, about 8 minutes</span></div>
+    <p class="note">The other 99 players are computer opponents.</p>
+  </section>
+
+  <section class="panel wide" id="tab-locker" hidden>
+    <h3>Outfit</h3>
+    <div id="outfits" class="outfits"></div>
+    <h3>Skin tone</h3>
+    <div id="skins" class="skins"></div>
+  </section>
+
+  <section class="panel" id="tab-career" hidden>
+    <h3>Career</h3>
+    <div id="career" class="career"></div>
+  </section>
+
+  <section class="panel wide" id="tab-controls" hidden>
+    <h3>Controls</h3>
     <div class="keys">
       <div><kbd>W A S D</kbd> move</div><div><kbd>Space</kbd> jump / leave blimp</div>
       <div><kbd>Mouse</kbd> aim, <kbd>LMB</kbd> fire</div><div><kbd>RMB</kbd> aim down sights</div>
       <div><kbd>1–5</kbd> items, <kbd>F</kbd> pickaxe</div><div><kbd>E</kbd> pick up / open</div>
       <div><kbd>Q</kbd> wall <kbd>C</kbd> floor <kbd>V</kbd> ramp</div><div><kbd>RMB</kbd> in build mode: material</div>
-      <div><kbd>R</kbd> reload, <kbd>G</kbd> drop</div><div><kbd>M</kbd> map</div>
+      <div><kbd>R</kbd> reload, <kbd>G</kbd> drop</div><div><kbd>B</kbd> dance, <kbd>M</kbd> map</div>
     </div>
-    <p class="note">The other 99 players are offline computer opponents. Your record is kept in this browser.</p>
-    <p id="record"></p>
+  </section>
+
+  <div class="playbox">
+    <div id="queue" hidden><b id="queueText">Finding a match</b><span id="queueCount"></span></div>
+    <button id="playBtn" class="go big" disabled>Play</button>
+    <button id="cancelBtn" class="ghost small" hidden>Cancel</button>
+    <p id="loading">Building the island…</p>
   </div>
 </div>
 
@@ -69,7 +100,7 @@
     <p id="endSub"></p>
     <div class="modes">
       <button id="again" class="go">Play again</button>
-      <button id="toMenu" class="ghost">Menu</button>
+      <button id="toMenu" class="ghost">Back to lobby</button>
     </div>
   </div>
 </div>
