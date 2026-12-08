@@ -13,6 +13,9 @@ npm run build    # writes dist/ (index.html, style.css, game.js)
 
 `dist/` is static; open it from any web server.
 
+Play online: https://lego611091.github.io/New-game/ (built and deployed by
+`.github/workflows/pages.yml` on every push to `main`).
+
 ## Controls
 
 | Key | Action |
