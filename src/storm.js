@@ -11,10 +11,10 @@ import { sfx } from './audio.js';
 let wall, tick = 0;
 
 export function initStorm(scene) {
-  const geo = new THREE.CylinderGeometry(1, 1, 400, 96, 1, true);
+  const geo = new THREE.CylinderGeometry(1, 1, 3000, 96, 1, true);
   const mat = new THREE.MeshBasicMaterial({ color: 0x8a3dff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
   wall = new THREE.Mesh(geo, mat);
-  wall.position.y = 150;
+  wall.position.y = 1450;
   wall.frustumCulled = false;
   wall.visible = false;
   scene.add(wall);
@@ -69,7 +69,7 @@ export function updateStorm(dt) {
     }
   }
   wall.scale.set(Math.max(0.5, s.r), 1, Math.max(0.5, s.r));
-  wall.position.set(s.cx, 150, s.cz);
+  wall.position.set(s.cx, 1450, s.cz);
 
   tick += dt;
   if (tick >= 1) {

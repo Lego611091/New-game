@@ -123,31 +123,52 @@ function groundColor(x, z, y, ny, out) {
   return out;
 }
 
+function canvasTex(size, draw, repeat) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (repeat) t.repeat.set(repeat, repeat);
+  return t;
+}
+// Ground detail: blades and specks, multiplied over the vertex colours.
+function detailTex() {
+  return canvasTex(256, (g, n) => {
+    g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, n, n);
+    let s = 3; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 5000; i++) {
+      const v = 170 + r() * 85 | 0;
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      const x = r() * n, y = r() * n;
+      g.fillRect(x, y, 1.5, 3 + r() * 5);
+    }
+    for (let i = 0; i < 400; i++) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(r() * n, r() * n, 2, 2); }
+  }, WORLD / 7);
+}
 export function buildTerrain(scene) {
   const geo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let k = 0; k < pos.count; k++) pos.setY(k, H[k]);
-  const flat = geo.toNonIndexed();
-  flat.computeVertexNormals();
-  const p = flat.attributes.position, nrm = flat.attributes.normal;
-  const col = new Float32Array(p.count * 3);
+  geo.computeVertexNormals();
+  const nrm = geo.attributes.normal;
+  const col = new Float32Array(pos.count * 3);
   const c = new THREE.Color();
-  for (let k = 0; k < p.count; k += 3) {
-    const x = (p.getX(k) + p.getX(k + 1) + p.getX(k + 2)) / 3;
-    const z = (p.getZ(k) + p.getZ(k + 1) + p.getZ(k + 2)) / 3;
-    const y = (p.getY(k) + p.getY(k + 1) + p.getY(k + 2)) / 3;
+  for (let k = 0; k < pos.count; k++) {
+    const x = pos.getX(k), z = pos.getZ(k), y = pos.getY(k);
     groundColor(x, z, y, nrm.getY(k), c);
-    c.offsetHSL(0, 0, (noise(x * 0.7, z * 0.7, 2) - 0.5) * 0.04);
-    for (let v = 0; v < 3; v++) col.set([c.r, c.g, c.b], (k + v) * 3);
+    c.offsetHSL(0, 0.14, (noise(x * 0.35, z * 0.35, 2) - 0.5) * 0.07 - 0.03);
+    col.set([c.r, c.g, c.b], k * 3);
   }
-  flat.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const mesh = new THREE.Mesh(flat, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, map: detailTex() }));
   mesh.receiveShadow = true;
   scene.add(mesh);
 
   // Roads: ribbons laid over the ground; flat across water, where bridges stand.
-  const rp = [], ri = [];
+  const rp = [], ri = [], ru = [];
   for (const [a, b] of ROADS) {
     const len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(len / 3);
     const nx = -(b.z - a.z) / len * 3.2, nz = (b.x - a.x) / len * 3.2;
@@ -157,26 +178,58 @@ export function buildTerrain(scene) {
       for (const s of [-1, 1]) {
         const vx = x + nx * s, vz = z + nz * s;
         rp.push(vx, Math.max(height(vx, vz), height(x, z), 0) + 0.07, vz);
+        ru.push(s < 0 ? 0 : 1, (k * len / n) / 6.4);
       }
       if (k < n) { const i = base + k * 2; ri.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }
     }
   }
   const rg = new THREE.BufferGeometry();
   rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+  rg.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2));
   rg.setIndex(ri);
   rg.computeVertexNormals();
-  const roads = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ color: 0x5d6066, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
+  const roads = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({ map: roadTex(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
   roads.receiveShadow = true;
   scene.add(roads);
 
+  waterNormals = canvasTex(256, (g, n) => {
+    // Soft ripples as a normal map: overlapping sine bumps encoded in RG.
+    const img = g.createImageData(n, n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const u = x / n * Math.PI * 2, v = y / n * Math.PI * 2;
+      const dx = Math.cos(u * 3 + Math.sin(v * 2)) * 0.5 + Math.cos(u * 7 + v * 5) * 0.25;
+      const dy = Math.cos(v * 4 + Math.sin(u * 3)) * 0.5 + Math.cos(v * 9 - u * 4) * 0.2;
+      const i = (y * n + x) * 4;
+      img.data[i] = 128 + dx * 90; img.data[i + 1] = 128 + dy * 90; img.data[i + 2] = 255; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  }, WORLD / 18);
+  waterNormals.colorSpace = THREE.NoColorSpace;
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(WORLD * 4, WORLD * 4),
-    new THREE.MeshPhongMaterial({ color: 0x2a9fd6, transparent: true, opacity: 0.82, shininess: 90, specular: 0x88ccff }),
+    new THREE.MeshPhongMaterial({ color: 0x1b8fd2, transparent: true, opacity: 0.86, shininess: 140, specular: 0xd8f0ff, normalMap: waterNormals, normalScale: new THREE.Vector2(0.35, 0.35) }),
   );
   water.rotation.x = -Math.PI / 2;
   water.position.y = WATER_Y;
   scene.add(water);
   return { mesh, water };
+}
+
+let waterNormals = null;
+export function updateWater(t) {
+  if (!waterNormals) return;
+  waterNormals.offset.set(t * 0.004, t * 0.0025);
+}
+function roadTex() {
+  const t = canvasTex(128, (g, n) => {
+    g.fillStyle = '#55585e'; g.fillRect(0, 0, n, n);
+    let s = 5; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 900; i++) { const v = 70 + r() * 50 | 0; g.fillStyle = `rgb(${v},${v},${v + 4})`; g.fillRect(r() * n, r() * n, 2, 2); }
+    g.fillStyle = '#e8e3d6'; g.fillRect(4, 0, 4, n); g.fillRect(n - 8, 0, 4, n);
+    g.fillStyle = '#f2c94c'; g.fillRect(n / 2 - 3, 0, 6, n / 2);
+  });
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 // Colours for the minimap, from the same rules as the mesh.

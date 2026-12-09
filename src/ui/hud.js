@@ -139,7 +139,7 @@ export function feed(victim, killer, kind) {
   const d = document.createElement('div');
   const how = { storm: 'was lost to the storm', fall: 'fell to their death', blast: 'was blown up' }[kind];
   if (killer) d.innerHTML = `<b>${escapeHtml(killer.name)}</b> eliminated ${escapeHtml(victim.name)}`;
-  else d.textContent = `${victim.name} ${how || 'was eliminated'}`;
+  else d.textContent = `${victim.name} ${(how || 'was eliminated').replace(/^was /, victim.isPlayer ? 'were ' : 'was ').replace('their', victim.isPlayer ? 'your' : 'their')}`;
   if (killer?.isPlayer || victim.isPlayer) d.className = 'me';
   el.feed.prepend(d);
   while (el.feed.children.length > 6) el.feed.lastChild.remove();

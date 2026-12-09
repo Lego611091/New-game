@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { BOTS } from './config.js';
 import { G, aliveCount } from './state.js';
-import { initTerrain, buildTerrain } from './world/terrain.js';
+import { initTerrain, buildTerrain, updateWater } from './world/terrain.js';
 import { initStructures, flushStructures, updateBuilds, clearWorld, makeGhost } from './world/structures.js';
 import { generateWorld, spawnLoot } from './world/mapgen.js';
 import { Actor } from './entities/actor.js';
@@ -26,6 +26,8 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
 G.scene = scene;
@@ -34,11 +36,11 @@ scene.background = SKY;
 scene.fog = new THREE.Fog(SKY, 200, 900);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 2000);
 
-scene.add(new THREE.HemisphereLight(0xd8f0ff, 0x6a8a4a, 1.6));
-const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x7a8a5a, 1.7));
+const sun = new THREE.DirectionalLight(0xffeccc, 3.0);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 });
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
@@ -49,9 +51,9 @@ const SUN_DIR = new THREE.Vector3(0.45, 1, 0.3).normalize();
   const geo = new THREE.SphereGeometry(1500, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color('#3f9be8') }, mid: { value: new THREE.Color('#8fd3ff') }, low: { value: new THREE.Color('#d9f1ff') } },
+    uniforms: { top: { value: new THREE.Color('#2f86e0') }, mid: { value: new THREE.Color('#9ad8ff') }, low: { value: new THREE.Color('#e3f4ff') }, sunDir: { value: new THREE.Vector3(0.45, 1, 0.3).normalize() } },
     vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 low; varying vec3 vp; void main(){ float h = vp.y; vec3 c = h > 0. ? mix(mid, top, smoothstep(0., .6, h)) : mix(mid, low, smoothstep(0., -.2, h)); gl_FragColor = vec4(c, 1.); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 sunDir; varying vec3 vp; void main(){ float h = vp.y; vec3 c = h > 0. ? mix(mid, top, smoothstep(0., .6, h)) : mix(mid, low, smoothstep(0., -.2, h)); float s = max(dot(normalize(vp), sunDir), 0.); c += vec3(1., .93, .75) * (pow(s, 900.) * 3. + pow(s, 12.) * .25); gl_FragColor = vec4(c, 1.); }',
   });
   const dome = new THREE.Mesh(geo, mat);
   dome.renderOrder = -1;
@@ -134,6 +136,8 @@ function startMatch(quick) {
   G.player.yaw = G.bus.yaw;
   G.phase = 'play';
   G.ended = false;
+  G.winShown = false;
+  $('spec').hidden = true;
   showLobby(false);
   $('end').hidden = true;
   showHud(true);
@@ -144,8 +148,55 @@ function startMatch(quick) {
 function onKill(victim, killer, kind) {
   feed(victim, killer, kind);
   if (killer && killer.isPlayer && !victim.isPlayer) { toast(`Eliminated ${victim.name}`, 'elim'); sfx.elim(); }
-  if (victim.isPlayer) { G.spectate = killer && killer.alive ? killer : null; setTimeout(() => endMatch(false), 1600); }
+  if (victim.isPlayer) { G.spectate = killer && killer.alive && killer !== victim ? killer : null; setTimeout(() => endMatch(false), 1600); }
+  else if (G.spectate === victim) setTimeout(() => { if (G.spectate === victim) pickSpectate(killer && killer.alive ? killer : null, 0); }, 1200);
 }
+
+// ---------- spectating ----------
+function alive() { return actors.filter((a) => a.alive && !a.isPlayer); }
+function pickSpectate(pref, dir) {
+  const list = alive();
+  if (!list.length) { G.spectate = null; return; }
+  if (pref && pref.alive) { G.spectate = pref; return; }
+  const cur = G.spectate;
+  let i = list.indexOf(cur);
+  if (i < 0) {
+    // Nearest survivor to where the camera was.
+    let bd = 1e18;
+    const from = (cur || G.player).pos;
+    list.forEach((a, k) => { const d = a.pos.distanceToSquared(from); if (d < bd) { bd = d; i = k; } });
+    G.spectate = list[i];
+    return;
+  }
+  G.spectate = list[(i + dir + list.length) % list.length];
+}
+function updateSpectate() {
+  const bar = $('spec');
+  const on = G.phase === 'spectate';
+  bar.hidden = !on;
+  document.body.classList.toggle('spectating', on);
+  if (!on) return;
+  if (!G.spectate || !G.spectate.alive) pickSpectate(null, 0);
+  const t = G.spectate;
+  if (!t) return;
+  $('specName').textContent = t.name;
+  $('specInfo').textContent = `${Math.ceil(t.hp)} HP · ${Math.ceil(t.sh)} shield · ${t.kills} elim${t.kills === 1 ? '' : 's'} · ${aliveCount()} left`;
+  if (aliveCount() <= 1 && !G.winShown) {
+    G.winShown = true;
+    toast(`${t.name} is the last one standing`, 'elim');
+    setTimeout(showResults, 3500);
+  }
+}
+$('specPrev').onclick = () => pickSpectate(null, -1);
+$('specNext').onclick = () => pickSpectate(null, 1);
+$('specLeave').onclick = () => showResults();
+addEventListener('keydown', (e) => {
+  if (G.phase !== 'spectate') return;
+  if (['ArrowLeft', 'KeyA', 'KeyQ'].includes(e.code)) pickSpectate(null, -1);
+  if (['ArrowRight', 'KeyD', 'KeyE', 'Space'].includes(e.code)) { pickSpectate(null, 1); e.preventDefault(); }
+  if (e.code === 'Enter' || e.code === 'Escape') showResults();
+});
+canvas.addEventListener('mousedown', (e) => { if (G.phase === 'spectate') pickSpectate(null, e.button === 2 ? -1 : 1); });
 
 function endMatch(won) {
   if (G.ended) return;
@@ -161,14 +212,20 @@ function endMatch(won) {
   $('endSub').textContent = won
     ? `Last one standing with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`
     : `You placed ${place} of 100 with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`;
-  $('end').hidden = false;
   document.exitPointerLock?.();
+  if (won) showResults();
+  else { G.phase = 'spectate'; G.winShown = false; pickSpectate(G.spectate, 0); toast('Spectating: ← → or click to switch players', 'warn'); }
+}
+function showResults() {
+  G.phase = 'over';
+  $('spec').hidden = true;
+  $('end').hidden = false;
 }
 
 $('again').onclick = () => startMatch(G.quick);
 $('toMenu').onclick = () => { $('end').hidden = true; showHud(false); showMap(false); G.phase = 'menu'; hideBus(); showLobby(true); };
 $('paused').onclick = () => requestLock();
-canvas.addEventListener('click', () => { if (G.phase === 'play' && !ctl.locked) requestLock(); });
+canvas.addEventListener('click', () => { if (G.phase === 'play' && G.player.alive && !ctl.locked) requestLock(); });
 document.addEventListener('pointerlockerror', () => { ctl.fallback = true; });
 
 // ---------- loop ----------
@@ -180,12 +237,15 @@ function frame(now) {
   const p = G.player;
   const paused = G.phase === 'play' && !ctl.locked && !ctl.fallback && !G.noPause;
   $('paused').hidden = !paused;
+  renderer.toneMapping = G.phase === 'menu' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   if (G.phase === 'menu') { updateLobby(renderer, dt, now / 1000); return; }
-  if (G.phase === 'play' && !paused) step(dt);
+  if ((G.phase === 'play' && !paused) || G.phase === 'spectate') step(dt);
+  updateSpectate();
   updateCamera(camera, dt);
   drawCharacters(actors, camera.position, now / 1000);
   updateLoot(now / 1000, camera.position);
   updateFx(G.phase === 'play' && !paused ? dt : 0);
+  updateWater(now / 1000);
   updateHud(dt);
   // Sun shadows follow the camera's focus.
   const focus = p.state === 'bus' ? G.bus.pos : p.pos;

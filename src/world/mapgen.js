@@ -5,21 +5,37 @@ import { CELL, LEVEL_H, ODDS, ISLAND_R, WATER_Y } from '../config.js';
 import { mulberry32, fbm } from '../rng.js';
 import { POIS, distToRoad, distToRiver, biome, RIVER_W } from './pois.js';
 import { height, roadWaterPoints, SNOW_Y } from './terrain.js';
-import { placePiece, addProp, getPiece, removePiece, pieceKey } from './structures.js';
+import { placePiece, addProp, getPiece, removePiece, pieceKey, addGable, LOOK } from './structures.js';
 import { dropLoot, addChest, rollGun, rollCons, rollAmmo, ammoFor } from '../items.js';
 
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const SIDING = [0xf6f1e7, 0xcfe2f1, 0xf5dcb3, 0xd6e9c6, 0xf2cbc2, 0xe4dcf2, 0xfff3c4, 0xc9ece6];
+const ROOFS = [0x9b3b32, 0x3c4f66, 0x5b4a3f, 0x2f5d50, 0x6b6b6b, 0x7a3e5c];
+// How each kind of building looks. Hit points still come from the material.
+const STYLES = {
+  house: { wall: 'siding', win: 'sidingWin', floor: 'floorWood', top: 'shingle', gable: true, tint: SIDING },
+  brick: { wall: 'brickWall', win: 'brickWin', floor: 'floorWood', top: 'concrete', gable: 'low' },
+  shop: { wall: 'brickWall', win: 'brickWin', front: 'shop', floor: 'concrete', top: 'concrete' },
+  stone: { wall: 'stone', win: 'stoneWin', floor: 'stone', top: 'stone' },
+  industrial: { wall: 'corr', win: 'corrWin', floor: 'concrete', top: 'metal' },
+};
+let vr = Math.random; // visual-only randomness, separate from the layout seed
 const CAR_COLORS = [0xd64545, 0x3d7bd9, 0xeeeeee, 0x2a9d8f, 0xe9c46a, 0x333333, 0x8e5cd9];
 
 // A rectangular building of w×d cells, `stories` high, starting at build level b0.
 function building(rng, ix0, iz0, w, d, stories, mat, spots, opt = {}) {
   const b0 = opt.base || 0;
+  const st = STYLES[opt.style || ['house', 'brick', 'industrial'][mat]];
+  const tint = st.tint ? st.tint[(vr() * st.tint.length) | 0] : null;
+  const roofCol = ROOFS[(vr() * ROOFS.length) | 0];
+  const gable = st.gable && !opt.hollow && !opt.noRoof && (st.gable === true || stories === 1) && Math.min(w, d) <= 4;
   const inside = (i, j) => i >= ix0 && i < ix0 + w && j >= iz0 && j < iz0 + d;
   for (let lv = 0; lv <= stories; lv++) {
     if (opt.hollow && lv > 0 && lv < stories) continue;
     if (opt.noRoof && lv === stories) continue;
     for (let i = ix0; i < ix0 + w; i++) for (let j = iz0; j < iz0 + d; j++)
-      placePiece({ type: 'floor', ix: i, iz: j, lv: b0 + lv, mat: lv === stories && opt.roofMat != null ? opt.roofMat : mat });
+      placePiece({ type: 'floor', ix: i, iz: j, lv: b0 + lv, mat: lv === stories && opt.roofMat != null ? opt.roofMat : mat,
+        look: LOOK[lv === stories ? (gable ? st.floor : st.top) : st.floor] });
   }
   const doorSide = opt.doorSide ?? ((rng() * 4) | 0);
   const edges = [];
@@ -31,17 +47,20 @@ function building(rng, ix0, iz0, w, d, stories, mat, spots, opt = {}) {
   const ruin = opt.ruin || 0;
   for (let lv = 0; lv < stories; lv++) for (const e of edges) {
     if (lv === 0 && doors.has(e)) continue;
-    if (lv > 0 && !opt.hollow && rng() < 0.16) continue;
+    if (lv > 0 && !opt.hollow && rng() < 0.16 && ruin) continue;
     if (rng() < ruin * (lv + 1)) continue;
-    placePiece({ type: 'wall', ix: e[0], iz: e[1], lv: b0 + lv, axis: e[2], mat });
+    const front = st.front && lv === 0 && e[3] === doorSide;
+    const win = opt.hollow ? lv > 0 : vr() < (lv === 0 ? 0.45 : 0.6);
+    placePiece({ type: 'wall', ix: e[0], iz: e[1], lv: b0 + lv, axis: e[2], mat, color: tint, look: LOOK[front ? st.front : win ? st.win : st.wall] });
   }
+  if (gable) pitchedRoof(ix0, iz0, w, d, b0 + stories, st, tint, roofCol);
   if (!opt.hollow) for (let lv = 0; lv < stories - 1; lv++) {
     for (let tries = 0; tries < 20; tries++) {
       const i = ix0 + ((rng() * w) | 0), j = iz0 + ((rng() * d) | 0), dir = (rng() * 4) | 0;
       if (!inside(i + DIRS[dir][0], j + DIRS[dir][1])) continue;
       const above = getPiece(pieceKey('floor', i, j, b0 + lv + 1));
       if (above) removePiece(above);
-      placePiece({ type: 'ramp', ix: i, iz: j, lv: b0 + lv, dir, mat: 0 });
+      placePiece({ type: 'ramp', ix: i, iz: j, lv: b0 + lv, dir, mat: 0, look: LOOK.floorWood });
       break;
     }
   }
@@ -56,11 +75,44 @@ function building(rng, ix0, iz0, w, d, stories, mat, spots, opt = {}) {
   }
 }
 
+// Two rows of ramps meeting at a ridge along the building's long side, with
+// triangles closing the ends. Every roof piece is a real, breakable piece.
+function pitchedRoof(ix0, iz0, w, d, lv, st, tint, roofCol) {
+  const group = { gables: [], dead: false };
+  const W = CELL, y = lv * LEVEL_H;
+  const wallCol = tint ?? 0xffffff;
+  const roof = (o) => placePiece({ mat: 0, look: LOOK.shingle, color: roofCol, group, ...o });
+  if (w >= d) {
+    for (let i = ix0; i < ix0 + w; i++) {
+      roof({ type: 'ramp', ix: i, iz: iz0, lv, dir: 1 });
+      if (d > 1) roof({ type: 'ramp', ix: i, iz: iz0 + d - 1, lv, dir: 3 });
+      for (let j = iz0 + 1; j < iz0 + d - 1; j++) roof({ type: 'floor', ix: i, iz: j, lv: lv + 1 });
+    }
+    for (const x of [ix0 * W, (ix0 + w) * W]) {
+      addGable(group, x, y, iz0 * W, 'x', false, wallCol);
+      if (d > 1) addGable(group, x, y, (iz0 + d) * W, 'x', true, wallCol);
+      for (let j = iz0 + 1; j < iz0 + d - 1; j++) placePiece({ type: 'wall', ix: x / W, iz: j, lv, axis: 'x', mat: 0, color: tint, look: LOOK[st.wall] });
+    }
+  } else {
+    for (let j = iz0; j < iz0 + d; j++) {
+      roof({ type: 'ramp', ix: ix0, iz: j, lv, dir: 0 });
+      if (w > 1) roof({ type: 'ramp', ix: ix0 + w - 1, iz: j, lv, dir: 2 });
+      for (let i = ix0 + 1; i < ix0 + w - 1; i++) roof({ type: 'floor', ix: i, iz: j, lv: lv + 1 });
+    }
+    for (const z of [iz0 * W, (iz0 + d) * W]) {
+      addGable(group, ix0 * W, y, z, 'z', false, wallCol);
+      if (w > 1) addGable(group, (ix0 + w) * W, y, z, 'z', true, wallCol);
+      for (let i = ix0 + 1; i < ix0 + w - 1; i++) placePiece({ type: 'wall', ix: i, iz: z / W, lv, axis: 'z', mat: 0, color: tint, look: LOOK[st.wall] });
+    }
+  }
+}
+
 function container(ix, iz, horizontal, mat, b0 = 0) {
+  const color = [0xd9553f, 0x3f7fd9, 0x46a35a, 0xe0a83a, 0x8a5cc9, 0xe6e6e6][(vr() * 6) | 0];
   const w = horizontal ? 2 : 1, d = horizontal ? 1 : 2;
-  for (let i = ix; i < ix + w; i++) for (let j = iz; j < iz + d; j++) placePiece({ type: 'floor', ix: i, iz: j, lv: b0 + 1, mat });
-  for (let i = ix; i < ix + w; i++) { placePiece({ type: 'wall', ix: i, iz, lv: b0, axis: 'z', mat }); placePiece({ type: 'wall', ix: i, iz: iz + d, lv: b0, axis: 'z', mat }); }
-  for (let j = iz; j < iz + d; j++) placePiece({ type: 'wall', ix, iz: j, lv: b0, axis: 'x', mat });
+  for (let i = ix; i < ix + w; i++) for (let j = iz; j < iz + d; j++) placePiece({ type: 'floor', ix: i, iz: j, lv: b0 + 1, mat, look: LOOK.corr, color });
+  for (let i = ix; i < ix + w; i++) { placePiece({ type: 'wall', ix: i, iz, lv: b0, axis: 'z', mat, look: LOOK.corr, color }); placePiece({ type: 'wall', ix: i, iz: iz + d, lv: b0, axis: 'z', mat, look: LOOK.corr, color }); }
+  for (let j = iz; j < iz + d; j++) placePiece({ type: 'wall', ix, iz: j, lv: b0, axis: 'x', mat, look: LOOK.corr, color });
 }
 
 // A walled rectangle (no floors), e.g. castle curtain walls.
@@ -68,18 +120,19 @@ function wallRing(ix0, iz0, w, d, levels, mat, b0, gates = []) {
   const gate = (i, j, ax) => gates.some(([gi, gj, ga]) => gi === i && gj === j && ga === ax);
   for (let lv = 0; lv < levels; lv++) {
     for (let i = ix0; i < ix0 + w; i++) {
-      if (!(lv === 0 && gate(i, iz0, 'z'))) placePiece({ type: 'wall', ix: i, iz: iz0, lv: b0 + lv, axis: 'z', mat });
-      if (!(lv === 0 && gate(i, iz0 + d, 'z'))) placePiece({ type: 'wall', ix: i, iz: iz0 + d, lv: b0 + lv, axis: 'z', mat });
+      if (!(lv === 0 && gate(i, iz0, 'z'))) placePiece({ type: 'wall', ix: i, iz: iz0, lv: b0 + lv, axis: 'z', mat, look: LOOK.stone });
+      if (!(lv === 0 && gate(i, iz0 + d, 'z'))) placePiece({ type: 'wall', ix: i, iz: iz0 + d, lv: b0 + lv, axis: 'z', mat, look: LOOK.stone });
     }
     for (let j = iz0; j < iz0 + d; j++) {
-      if (!(lv === 0 && gate(ix0, j, 'x'))) placePiece({ type: 'wall', ix: ix0, iz: j, lv: b0 + lv, axis: 'x', mat });
-      if (!(lv === 0 && gate(ix0 + w, j, 'x'))) placePiece({ type: 'wall', ix: ix0 + w, iz: j, lv: b0 + lv, axis: 'x', mat });
+      if (!(lv === 0 && gate(ix0, j, 'x'))) placePiece({ type: 'wall', ix: ix0, iz: j, lv: b0 + lv, axis: 'x', mat, look: LOOK.stone });
+      if (!(lv === 0 && gate(ix0 + w, j, 'x'))) placePiece({ type: 'wall', ix: ix0 + w, iz: j, lv: b0 + lv, axis: 'x', mat, look: LOOK.stone });
     }
   }
 }
 
 export function generateWorld() {
   const rng = mulberry32(2018);
+  vr = mulberry32(77);
   const spots = [];
   const occupied = new Set();
   const free = (i0, j0, w, d) => {
@@ -120,11 +173,11 @@ export function generateWorld() {
     if (p.kind === 'retail') {
       // A long two-storey market hall with shop partitions inside.
       const [ci, cj] = pc, i0 = ci - 6, j0 = cj - 6;
-      building(rng, i0, j0, 12, 5, 2, 1, spots, { hollow: true, roofMat: 2, doorSide: 1, base: b0 });
-      for (let i = i0 + 3; i < i0 + 12; i += 3) for (let j = j0; j < j0 + 3; j++) placePiece({ type: 'wall', ix: i, iz: j, lv: b0, axis: 'x', mat: 0 });
+      building(rng, i0, j0, 12, 5, 2, 1, spots, { hollow: true, roofMat: 2, doorSide: 1, base: b0, style: 'shop' });
+      for (let i = i0 + 3; i < i0 + 12; i += 3) for (let j = j0; j < j0 + 3; j++) placePiece({ type: 'wall', ix: i, iz: j, lv: b0, axis: 'x', mat: 0, look: LOOK.siding, color: 0xf3ead8 });
       claim(i0, j0, 12, 5);
       // Strip of small shops across the car park.
-      for (let k = 0; k < 4; k++) { building(rng, i0 + k * 3, cj + 6, 3, 2, 1, k % 2, spots, { doorSide: 3, openFront: true, base: b0 }); claim(i0 + k * 3, cj + 6, 3, 2); }
+      for (let k = 0; k < 4; k++) { building(rng, i0 + k * 3, cj + 6, 3, 2, 1, k % 2, spots, { doorSide: 3, openFront: true, base: b0, style: 'shop' }); claim(i0 + k * 3, cj + 6, 3, 2); }
       for (let k = 0; k < 14; k++) car((i0 + 1 + k % 7 * 1.6) * CELL, (cj + 2.6 + (k >= 7 ? 1.4 : 0)) * CELL, Math.PI / 2);
       for (let k = 0; k < 4; k++) spots.push({ x: (i0 + 1 + k * 3) * CELL, y: y0, z: (cj + 3.5) * CELL, t: rng(), street: true });
     }
@@ -132,12 +185,12 @@ export function generateWorld() {
       const [ci, cj] = pc, i0 = ci - 7, j0 = cj - 7;
       wallRing(i0, j0, 14, 14, 2, 1, b0, [[ci, j0 + 14, 'z'], [ci - 1, j0 + 14, 'z']]);
       for (const [ti, tj] of [[i0 - 1, j0 - 1], [i0 + 13, j0 - 1], [i0 - 1, j0 + 13], [i0 + 13, j0 + 13]]) {
-        building(rng, ti, tj, 2, 2, 4, 1, spots, { base: b0, doorSide: 1 });
+        building(rng, ti, tj, 2, 2, 4, 1, spots, { base: b0, doorSide: 1, style: 'stone' });
       }
-      building(rng, ci - 2, cj - 3, 4, 4, 3, 1, spots, { base: b0, doorSide: 1, roofMat: 1 });
+      building(rng, ci - 2, cj - 3, 4, 4, 3, 1, spots, { base: b0, doorSide: 1, roofMat: 1, style: 'stone' });
       // Wall walks: ramps up to the top of the curtain wall inside each side.
-      placePiece({ type: 'ramp', ix: i0 + 3, iz: j0 + 12, lv: b0, dir: 3, mat: 0 });
-      placePiece({ type: 'ramp', ix: i0 + 3, iz: j0 + 11, lv: b0 + 1, dir: 3, mat: 0 });
+      placePiece({ type: 'ramp', ix: i0 + 3, iz: j0 + 12, lv: b0, dir: 3, mat: 0, look: LOOK.stone });
+      placePiece({ type: 'ramp', ix: i0 + 3, iz: j0 + 11, lv: b0 + 1, dir: 3, mat: 0, look: LOOK.stone });
       claim(i0 - 1, j0 - 1, 16, 16);
       for (let k = 0; k < 6; k++) spots.push({ x: (i0 + 2 + rng() * 10) * CELL, y: y0, z: (j0 + 2 + rng() * 10) * CELL, t: rng() });
     }
@@ -148,7 +201,7 @@ export function generateWorld() {
     }
     if (p.kind === 'gas') {
       const [ci, cj] = pc;
-      building(rng, ci - 1, cj - 4, 3, 2, 1, 1, spots, { doorSide: 1, base: b0 });
+      building(rng, ci - 1, cj - 4, 3, 2, 1, 1, spots, { doorSide: 1, base: b0, style: 'shop' });
       claim(ci - 1, cj - 4, 3, 2);
       // Canopy over the pumps on four pillars.
       for (let i = ci - 2; i < ci + 2; i++) for (let j = cj; j < cj + 2; j++) placePiece({ type: 'floor', ix: i, iz: j, lv: b0 + 1, mat: 2 });
@@ -193,7 +246,7 @@ export function generateWorld() {
         const a = k * 2.1 + 0.4;
         for (let s = 0; s < 4; s++) {
           const x = p.x + Math.cos(a) * (p.lake + 6 - s * CELL), z = p.z + Math.sin(a) * (p.lake + 6 - s * CELL);
-          placePiece({ type: 'floor', ix: Math.floor(x / CELL), iz: Math.floor(z / CELL), lv: 0, mat: 0 });
+          placePiece({ type: 'floor', ix: Math.floor(x / CELL), iz: Math.floor(z / CELL), lv: 0, mat: 0, look: LOOK.floorWood });
         }
         spots.push({ x: p.x + Math.cos(a) * (p.lake - 6), y: 0, z: p.z + Math.sin(a) * (p.lake - 6), t: 0.15 });
       }
@@ -232,7 +285,7 @@ export function generateWorld() {
   // Bridges where roads cross the river and lake edges.
   for (const w of roadWaterPoints()) {
     const nx = -w.dz, nz = w.dx;
-    for (const s of [-1.6, 1.6]) placePiece({ type: 'floor', ix: Math.floor((w.x + nx * s) / CELL), iz: Math.floor((w.z + nz * s) / CELL), lv: 0, mat: 1 });
+    for (const s of [-1.6, 1.6]) placePiece({ type: 'floor', ix: Math.floor((w.x + nx * s) / CELL), iz: Math.floor((w.z + nz * s) / CELL), lv: 0, mat: 1, look: LOOK.concrete });
   }
 
   // Trees, cacti and rocks across open ground, by biome.

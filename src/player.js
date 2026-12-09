@@ -204,7 +204,7 @@ export function updatePlayer(dt, camera) {
 
 // ---------- camera ----------
 const pivot = new THREE.Vector3(), want = new THREE.Vector3(), dirv = new THREE.Vector3();
-let camDist = 4;
+let camDist = 3, specYaw = 0;
 export function updateCamera(camera, dt) {
   const p = G.player;
   if (p.state === 'bus' || (p.state === 'dead' && !G.spectate)) {
@@ -222,10 +222,16 @@ export function updateCamera(camera, dt) {
   const fov = scope ? WEAPONS[it.w].scope : p.ads ? 52 : 75;
   camera.fov += (fov - camera.fov) * Math.min(1, dt * 14);
   camera.updateProjectionMatrix();
-  const back = air ? 9 : p.ads ? 2.2 : 3.6, right = air ? 0 : p.ads ? 0.75 : 1.05, upOff = air ? 2.5 : 0.3;
+  const spec = target !== p;
+  const back = air ? 7 : spec ? 3.4 : p.ads ? 1.55 : 2.55, right = air ? 0 : p.ads ? 0.62 : 0.78, upOff = air ? 2 : 0.18;
   camDist += (back - camDist) * Math.min(1, dt * 10);
   pivot.set(target.pos.x, target.pos.y + PLAYER.eye + 0.05, target.pos.z);
-  const yaw = target === p ? p.yaw : target.yaw, pitch = target === p ? p.pitch : 0;
+  if (spec) {
+    // Ease toward the spectated player's facing so cuts aren't jarring.
+    let d = target.yaw - specYaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    specYaw += d * Math.min(1, dt * 4);
+  } else specYaw = p.yaw;
+  const yaw = spec ? specYaw : p.yaw, pitch = spec ? -0.18 : p.pitch;
   const cp = Math.cos(pitch), sp = Math.sin(pitch);
   const fx = -Math.sin(yaw) * cp, fy = sp, fz = -Math.cos(yaw) * cp;
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);

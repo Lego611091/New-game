@@ -149,3 +149,12 @@ button.small { font-size: 18px; padding: 8px 18px; min-height: 44px; }
 @media (max-width: 700px) { .panel { top: 140px; max-height: 40vh; } .nameplate { bottom: 130px; } button.big { font-size: 30px; padding: 12px 40px; } }
 .emoteBtn { position: absolute; left: 24px; bottom: 24px; }
 @media (max-width: 700px) { .emoteBtn { bottom: 120px; } }
+
+#spec { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: rgba(14, 22, 42, .78); color: #fff; padding: 10px 14px; border-radius: 16px; backdrop-filter: blur(6px); z-index: 20; }
+#spec[hidden] { display: none; }
+#spec .specMid { min-width: 240px; text-align: center; }
+#spec .specLbl { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; opacity: .7; }
+#specName { font-size: 22px; font-weight: 800; }
+#specInfo { font-size: 13px; opacity: .85; }
+#spec button { pointer-events: auto; }
+body.spectating #bars, body.spectating #hotbar, body.spectating #mats, body.spectating #ammo, body.spectating #hint { display: none; }

@@ -43,7 +43,7 @@ function partDefs() {
     gunGrip: { geo: box(), slot: 'gunDark', scale: [0.05, 0.14, 0.07] },
     pickHandle: { geo: new THREE.CylinderGeometry(0.018, 0.022, 0.8, 8), slot: 'wood' },
     pickHead: { geo: new THREE.ConeGeometry(0.035, 0.5, 8).rotateZ(Math.PI / 2), slot: 'steel' },
-    glider: { geo: new THREE.SphereGeometry(1, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2.6), slot: 'accent', scale: [1.7, 0.55, 1.0] },
+    glider: { geo: gliderGeo(), slot: 'accent', scale: [1, 1, 1] },
   };
 }
 const FIXED = { eyeWhite: '#f5f5f5', pupil: '#1d1a18', lip: '#9c5a4e', wood: '#7a5230', steel: '#9aa6b2', gunDark: '#2b2f36' };
@@ -60,6 +60,25 @@ const rz = (a) => R.makeRotationZ(a);
 // Joint frames reused every frame.
 const F = {};
 for (const k of ['root', 'pelvis', 'chest', 'neck', 'head', 'shL', 'shR', 'uaL', 'uaR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'thL', 'thR', 'knL', 'knR', 'anL', 'anR', 'aim', 'tmp']) F[k] = new THREE.Matrix4();
+
+// A delta-wing glider: swept wing with a slight droop and a centre keel.
+function gliderGeo() {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, -1.25); sh.lineTo(2.1, 0.55); sh.lineTo(1.7, 0.75); sh.lineTo(0, 0.35); sh.lineTo(-1.7, 0.75); sh.lineTo(-2.1, 0.55); sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false });
+  g.rotateX(Math.PI / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) - Math.abs(p.getX(i)) * 0.16);
+  g.computeVertexNormals();
+  const keel = new THREE.BoxGeometry(0.08, 0.35, 1.4).translate(0, -0.18, -0.2).toNonIndexed();
+  const gw = g.toNonIndexed();
+  const pos = [...gw.attributes.position.array, ...keel.attributes.position.array];
+  const nrm = [...gw.attributes.normal.array, ...keel.attributes.normal.array];
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  return out;
+}
 
 export class CharacterRenderer {
   constructor(scene, cap, opt = {}) {

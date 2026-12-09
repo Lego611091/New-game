@@ -25,41 +25,106 @@ function addToCell(ix, iz, o) {
 function removeFromCells(o) { for (const k of o.cells) cells.get(k)?.delete(o); }
 
 // ---------- textures ----------
+const TS = 256;
 function makeTex(draw) {
   const c = document.createElement('canvas');
-  c.width = c.height = 128;
+  c.width = c.height = TS;
   draw(c.getContext('2d'));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
-const TEX = [
-  () => makeTex((g) => {
-    g.fillStyle = '#c99a5b'; g.fillRect(0, 0, 128, 128);
-    for (let y = 0; y < 128; y += 16) {
-      g.fillStyle = y % 32 ? '#b8874b' : '#d4a768'; g.fillRect(0, y, 128, 14);
-      g.fillStyle = '#7a5530'; g.fillRect(0, y + 14, 128, 2);
-    }
-    g.strokeStyle = '#6b4627'; g.lineWidth = 6; g.strokeRect(3, 3, 122, 122);
-  }),
-  () => makeTex((g) => {
-    g.fillStyle = '#8f4c42'; g.fillRect(0, 0, 128, 128);
-    for (let y = 0; y < 128; y += 16) for (let x = (y / 16) % 2 ? -16 : 0; x < 128; x += 32) {
-      g.fillStyle = ['#b5655a', '#a85a4f', '#bf7064'][(x * 7 + y) % 3 & 3] || '#b5655a';
-      g.fillRect(x + 1, y + 1, 30, 14);
-    }
-  }),
-  () => makeTex((g) => {
-    const gr = g.createLinearGradient(0, 0, 128, 128);
-    gr.addColorStop(0, '#b9c4cf'); gr.addColorStop(1, '#8592a0');
-    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-    g.fillStyle = '#6f7b88';
-    for (let x = 0; x < 128; x += 21) g.fillRect(x, 0, 3, 128);
-    g.fillStyle = '#dfe6ec';
-    for (const [x, y] of [[8, 8], [116, 8], [8, 116], [116, 116]]) g.fillRect(x - 3, y - 3, 6, 6);
-  }),
-];
+// Seeded noise speckle so surfaces don't look flat.
+function grain(g, amt, seed = 1) {
+  let s = seed * 9301;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = r() < 0.5 ? `rgba(0,0,0,${amt * r()})` : `rgba(255,255,255,${amt * r()})`;
+    g.fillRect(r() * TS, r() * TS, 2 + r() * 3, 1 + r() * 2);
+  }
+}
+function planks(g, base, dark, light, rows = 8) {
+  g.fillStyle = base; g.fillRect(0, 0, TS, TS);
+  const h = TS / rows;
+  for (let y = 0; y < rows; y++) {
+    g.fillStyle = y % 2 ? dark : light; g.fillRect(0, y * h, TS, h - 3);
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, y * h + h - 3, TS, 3);
+    const off = (y * 97) % TS;
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(off, y * h, 3, h - 3);
+  }
+  grain(g, 0.12, rows);
+}
+function bricks(g, base, mortar, tones) {
+  g.fillStyle = mortar; g.fillRect(0, 0, TS, TS);
+  const bh = 20, bw = 52;
+  for (let y = 0, r = 0; y < TS; y += bh, r++) for (let x = r % 2 ? -bw / 2 : 0; x < TS; x += bw) {
+    g.fillStyle = tones[(x * 7 + y * 3 + r) % tones.length | 0] || base;
+    g.fillRect(x + 2, y + 2, bw - 4, bh - 4);
+  }
+  grain(g, 0.14, 3);
+}
+function siding(g) {
+  g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, TS, TS);
+  for (let y = 0; y < TS; y += 21) {
+    const gr = g.createLinearGradient(0, y, 0, y + 21);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.85, '#e4e4e4'); gr.addColorStop(1, '#b9b9b9');
+    g.fillStyle = gr; g.fillRect(0, y, TS, 21);
+  }
+  grain(g, 0.05, 5);
+  g.fillStyle = '#fbfbfb'; g.fillRect(0, 0, 12, TS); g.fillRect(TS - 12, 0, 12, TS); // corner trim
+}
+function windowPane(g, x, y, w, h, frame = '#ffffff', glass = ['#9fd4f2', '#3f7fae']) {
+  g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x - 4, y + h + 2, w + 8, 8); // sill shadow
+  g.fillStyle = frame; g.fillRect(x - 8, y - 8, w + 16, h + 16);
+  const gr = g.createLinearGradient(x, y, x + w, y + h);
+  gr.addColorStop(0, glass[0]); gr.addColorStop(1, glass[1]);
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  g.fillStyle = 'rgba(255,255,255,.45)';
+  g.beginPath(); g.moveTo(x + w * 0.15, y + h); g.lineTo(x + w * 0.55, y); g.lineTo(x + w * 0.75, y); g.lineTo(x + w * 0.35, y + h); g.fill();
+  g.fillStyle = frame; g.fillRect(x + w / 2 - 3, y, 6, h); g.fillRect(x, y + h / 2 - 3, w, 6);
+}
+function stone(g) {
+  g.fillStyle = '#6f6a62'; g.fillRect(0, 0, TS, TS);
+  let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let y = 0, row = 0; y < TS; y += 32, row++) for (let x = -(row % 2) * 30; x < TS; ) {
+    const w = 44 + r() * 36, v = 130 + r() * 40 | 0;
+    g.fillStyle = `rgb(${v},${v - 6},${v - 16})`; g.fillRect(x + 3, y + 3, w - 6, 26);
+    g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(x + 3, y + 3, w - 6, 4);
+    x += w;
+  }
+  grain(g, 0.16, 9);
+}
+function corrugated(g, col) {
+  for (let x = 0; x < TS; x += 16) {
+    const gr = g.createLinearGradient(x, 0, x + 16, 0);
+    gr.addColorStop(0, col[0]); gr.addColorStop(0.5, col[1]); gr.addColorStop(1, col[0]);
+    g.fillStyle = gr; g.fillRect(x, 0, 16, TS);
+  }
+  g.fillStyle = 'rgba(80,40,20,.18)';
+  for (let i = 0; i < 30; i++) g.fillRect((i * 53) % TS, TS - 20 - (i * 17) % 40, 3, 20 + (i * 7) % 30); // rust streaks
+  grain(g, 0.08, 11);
+}
+const LOOK_TEX = {
+  wood: (g) => { planks(g, '#a8773f', '#b8864b', '#c99a5b'); g.strokeStyle = '#6b4627'; g.lineWidth = 12; g.strokeRect(6, 6, TS - 12, TS - 12); g.beginPath(); g.moveTo(12, 12); g.lineTo(TS - 12, TS - 12); g.stroke(); },
+  brick: (g) => { bricks(g, '#b5655a', '#7c4a40', ['#b5655a', '#a85a4f', '#bf7064', '#9c5247']); g.strokeStyle = '#5e3a33'; g.lineWidth = 10; g.strokeRect(5, 5, TS - 10, TS - 10); },
+  metal: (g) => { corrugated(g, ['#8592a0', '#c3ccd6']); g.strokeStyle = '#59636e'; g.lineWidth = 12; g.strokeRect(6, 6, TS - 12, TS - 12); for (const [x, y] of [[18, 18], [TS - 18, 18], [18, TS - 18], [TS - 18, TS - 18]]) { g.fillStyle = '#e6ebf0'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); } },
+  siding: (g) => siding(g),
+  sidingWin: (g) => { siding(g); windowPane(g, 76, 70, 104, 100); g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(48, 62, 18, 116); g.fillRect(190, 62, 18, 116); },
+  brickWall: (g) => bricks(g, '#b5655a', '#cdbfae', ['#b5655a', '#a85a4f', '#bf7064', '#9c5247', '#ad6a52']),
+  brickWin: (g) => { bricks(g, '#b5655a', '#cdbfae', ['#b5655a', '#a85a4f', '#bf7064', '#9c5247', '#ad6a52']); g.fillStyle = '#d8cfc2'; g.fillRect(64, 52, 128, 14); windowPane(g, 78, 72, 100, 110, '#efe9df', ['#a9d3ea', '#2f5f86']); },
+  shop: (g) => { g.fillStyle = '#e9e2d4'; g.fillRect(0, 0, TS, TS); grain(g, 0.06, 13); g.fillStyle = '#3a4048'; g.fillRect(0, 70, TS, 186); windowPane(g, 18, 84, TS - 36, 150, '#3a4048', ['#bfe6f7', '#3d7aa3']); g.fillStyle = '#d64545'; g.fillRect(0, 34, TS, 30); g.fillStyle = '#fff'; for (let x = 0; x < TS; x += 32) g.fillRect(x, 34, 16, 30); },
+  stone: (g) => stone(g),
+  stoneWin: (g) => { stone(g); g.fillStyle = '#4c4842'; g.fillRect(112, 40, 32, 150); g.fillStyle = '#16181c'; g.fillRect(118, 46, 20, 138); g.beginPath(); g.arc(128, 46, 10, Math.PI, 0); g.fill(); },
+  floorWood: (g) => planks(g, '#8a5f36', '#94673b', '#a37444', 10),
+  shingle: (g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, TS, TS); for (let y = 0, r = 0; y < TS; y += 24, r++) for (let x = r % 2 ? -16 : 0; x < TS; x += 32) { const v = 190 + ((x * 13 + y * 7) % 50); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + 1, y, 30, 22); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x + 1, y + 20, 30, 4); } grain(g, 0.1, 17); },
+  concrete: (g) => { g.fillStyle = '#a6a6a2'; g.fillRect(0, 0, TS, TS); grain(g, 0.2, 19); g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = 3; g.strokeRect(2, 2, TS - 4, TS - 4); },
+  corr: (g) => corrugated(g, ['#5d7f95', '#8fb0c4']),
+  corrWin: (g) => { corrugated(g, ['#5d7f95', '#8fb0c4']); windowPane(g, 30, 30, TS - 60, 50, '#3d4c57', ['#cfe9f6', '#5d8fb0']); },
+};
+// Look index -> name. 0..2 match build materials (player builds).
+export const LOOKS = Object.keys(LOOK_TEX);
+export const LOOK = Object.fromEntries(LOOKS.map((k, i) => [k, i]));
 
 // ---------- instanced pools ----------
 class Pool {
@@ -90,20 +155,40 @@ class Pool {
 }
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-let piecePools = [], propPools = {};
+let piecePools = [], propPools = {}, gablePool = null;
 const tmpObj = new THREE.Object3D();
 const tmpCol = new THREE.Color();
 
 export function initStructures(scene) {
   const box = new THREE.BoxGeometry(1, 1, 1);
-  piecePools = MATS.map((m, i) => {
-    const p = new Pool(scene, box, new THREE.MeshLambertMaterial({ map: TEX[i]() }), CAP);
+  piecePools = LOOKS.map((k, i) => {
+    const p = new Pool(scene, box, new THREE.MeshLambertMaterial({ map: makeTex(LOOK_TEX[k]) }), i < 3 ? CAP : 3000);
     p.color(0, tmpCol.set(1, 1, 1));
     return p;
   });
+  // Gable-end triangles under pitched roofs: decoration only.
+  const tri = new THREE.BufferGeometry();
+  const tp = [], tu = [];
+  for (const sx of [-0.5, 0.5]) {
+    const pts = [[0, 0], [1, 0], [1, 1]];
+    for (const k of sx < 0 ? [0, 2, 1] : [0, 1, 2]) { tp.push(sx, pts[k][1], pts[k][0]); tu.push(pts[k][0], pts[k][1]); }
+  }
+  // Sloped and bottom faces closing the prism.
+  const quad = (a, b, c, d, uv) => { for (const v of [a, b, c, a, c, d]) tp.push(...v); tu.push(...uv); };
+  quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 1], [-0.5, 1, 1], [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
+  tri.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
+  tri.setAttribute('uv', new THREE.Float32BufferAttribute(tu, 2));
+  tri.computeVertexNormals();
+  gablePool = new Pool(scene, tri, new THREE.MeshLambertMaterial({ map: makeTex(LOOK_TEX.siding), side: THREE.DoubleSide }), 2500);
+  gablePool.color(0, tmpCol.set(1, 1, 1));
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 1, 6).translate(0, 0.5, 0);
-  const pineGeo = new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
-  const roundGeo = new THREE.IcosahedronGeometry(1, 0);
+  // Three stacked tiers read as a fir; a lumpy blob reads as a leafy crown.
+  const pineGeo = mergeGeos([
+    new THREE.ConeGeometry(1, 0.5, 8).translate(0, 0.25, 0),
+    new THREE.ConeGeometry(0.78, 0.46, 8).translate(0, 0.53, 0),
+    new THREE.ConeGeometry(0.52, 0.42, 8).translate(0, 0.79, 0),
+  ]);
+  const roundGeo = lumpy(new THREE.IcosahedronGeometry(1, 1));
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const carGeo = new THREE.BoxGeometry(1, 1, 1);
   const flat = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
@@ -123,8 +208,35 @@ export function initStructures(scene) {
   propPools.carTop.color(0, tmpCol.set(1, 1, 1));
 }
 
+function mergeGeos(list) {
+  const pos = [], nrm = [];
+  for (const g0 of list) {
+    const g = g0.index ? g0.toNonIndexed() : g0;
+    pos.push(...g.attributes.position.array); nrm.push(...g.attributes.normal.array);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  return g;
+}
+function lumpy(geo) {
+  const p = geo.attributes.position, v = new THREE.Vector3();
+  const seen = new Map();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const k = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
+    if (!seen.has(k)) seen.set(k, 0.82 + Math.abs(Math.sin(v.x * 12.9 + v.y * 78.2 + v.z * 37.7)) * 0.3);
+    v.multiplyScalar(seen.get(k));
+    if (v.y < -0.3) v.y *= 0.7;
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function flushStructures() {
   for (const p of piecePools) p.flush();
+  gablePool.flush();
   for (const k in propPools) propPools[k].flush();
 }
 
@@ -170,6 +282,21 @@ export function rampSurface(p, x, z) {
   return p.lv * H + Math.max(0, Math.min(1, rampT(p, x, z))) * H + 0.12;
 }
 
+// Triangle filling the end of a pitched roof. (x, z): corner on the low edge;
+// the triangle rises over one cell along +z (axis 'x' wall) or +x (axis 'z').
+export function addGable(group, x, y, z, axis, flip, color) {
+  const i = gablePool.alloc();
+  if (i < 0) return;
+  tmpObj.rotation.order = 'XYZ';
+  tmpObj.rotation.set(0, (axis === 'x' ? 0 : Math.PI / 2) + (flip ? Math.PI : 0), 0);
+  tmpObj.position.set(x, y, z);
+  tmpObj.scale.set(T, H, W);
+  tmpObj.updateMatrix();
+  gablePool.set(i, tmpObj.matrix);
+  gablePool.color(i, tmpCol.set(color));
+  group.gables.push(i);
+}
+
 export function getPiece(key) { return pieces.get(key); }
 export function allPieces() { return pieces.values(); }
 
@@ -180,15 +307,17 @@ export function canPlace(type, ix, iz, lv, axis) {
 
 // Places a piece. built=true means it grows to full hp over the material's
 // build time (player builds); static map pieces spawn finished.
-export function placePiece({ type, ix, iz, lv, axis = 'x', dir = 0, mat = 0, built = false, owner = null }) {
+export function placePiece({ type, ix, iz, lv, axis = 'x', dir = 0, mat = 0, built = false, owner = null, look = mat, color = null, group = null }) {
   const key = pieceKey(type, ix, iz, lv, axis);
   if (pieces.has(key)) return null;
-  const pool = piecePools[mat];
-  const inst = pool.alloc();
+  let inst = piecePools[look].alloc();
+  if (inst < 0) { look = mat; inst = piecePools[look].alloc(); }
   if (inst < 0) return null;
+  const pool = piecePools[look];
   const maxHp = MATS[mat].hp;
   const p = {
-    id: nextId++, kind: 'piece', type, ix, iz, lv, axis, dir, mat, key, inst, owner,
+    id: nextId++, kind: 'piece', type, ix, iz, lv, axis, dir, mat, look, key, inst, owner, group,
+    col: color != null ? new THREE.Color(color) : null,
     maxHp, hp: built ? maxHp * 0.1 : maxHp, building: built ? MATS[mat].time : 0, buildLeft: 0,
     built, cells: [], stamp: 0,
   };
@@ -207,16 +336,21 @@ export function placePiece({ type, ix, iz, lv, axis = 'x', dir = 0, mat = 0, bui
 function tint(p) {
   const f = p.hp / p.maxHp;
   if (p.buildLeft > 0) tmpCol.setRGB(0.55, 0.75, 1.25);
-  else tmpCol.setRGB(0.55 + 0.45 * f, 0.55 + 0.45 * f, 0.55 + 0.45 * f);
-  piecePools[p.mat].color(p.inst, tmpCol);
+  else {
+    const k = 0.55 + 0.45 * f;
+    if (p.col) tmpCol.copy(p.col).multiplyScalar(k); else tmpCol.setRGB(k, k, k);
+  }
+  piecePools[p.look].color(p.inst, tmpCol);
 }
 
 export function removePiece(p) {
   if (!pieces.has(p.key)) return;
   pieces.delete(p.key);
   removeFromCells(p);
-  piecePools[p.mat].release(p.inst);
+  piecePools[p.look].release(p.inst);
   p.dead = true;
+  // A roof losing a piece takes its gable decoration with it.
+  if (p.group && !p.group.dead) { p.group.dead = true; for (const i of p.group.gables) gablePool.release(i); }
 }
 
 // Advances in-progress builds: hp and size grow over the build time.
@@ -229,7 +363,7 @@ export function updateBuilds(dt) {
     p.buildLeft -= step;
     p.hp = Math.min(p.maxHp, p.hp + (p.maxHp * 0.9 * step) / p.building);
     const s = 0.35 + 0.65 * (1 - p.buildLeft / p.building);
-    piecePools[p.mat].set(p.inst, pieceMatrix(p, s));
+    piecePools[p.look].set(p.inst, pieceMatrix(p, s));
     tint(p);
     if (p.buildLeft <= 0) building.delete(p);
   }
@@ -323,6 +457,7 @@ export function clearWorld() {
   props.length = 0;
   building.clear();
   cells.clear();
+  gablePool.free.length = 0; gablePool.used = 0; gablePool.mesh.count = 0;
 }
 
 // ---------- queries ----------
