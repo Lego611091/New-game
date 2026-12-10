@@ -245,8 +245,10 @@ function navTarget(b, g, dist) {
   // Replan when the goal changes, when a route runs out, now and then on a
   // long route, or when stuck; keep following a route until it's done.
   const left = ai.path?.length || 0;
-  if (ai.pathFor !== g || G.time > ai.pathAt + (left ? 6 : 2.5) || (ai.stuck > 1 && G.time > ai.pathAt + 0.8)) {
-    ai.pathFor = g; ai.pathAt = G.time; ai.path = null;
+  // (Goals are rebuilt every think, so "same goal" means the same spot.)
+  const moved = !ai.pathFor || Math.hypot(g.x - ai.pathFor.x, g.z - ai.pathFor.z) > 3;
+  if (moved || G.time > ai.pathAt + (left ? 6 : 2.5) || (ai.stuck > 1 && G.time > ai.pathAt + 0.8)) {
+    ai.pathFor = { x: g.x, z: g.z }; ai.pathAt = G.time; ai.path = null;
     const dx = (g.x - b.pos.x) / dist, dz = (g.z - b.pos.z) / dist;
     // Far goals: plan to a point on the way there (enough to get out of a building).
     const far = dist > 40;
@@ -263,11 +265,38 @@ function navTarget(b, g, dist) {
         return null;
       }
       ai.path = path && path.length ? path : null;
-      ai.pathFar = far;
+      ai.pathFar = far; ai.wpAt = G.time;
     }
   }
   const p = ai.path;
-  while (p && (p.length > 1 || ai.pathFar) && p.length && Math.hypot(p[0].x - b.pos.x, p[0].z - b.pos.z) < (p[0].ramp ? 1.4 : 0.9)) p.shift();
+  // Cut corners: skip a waypoint when the next one is in plain view on the
+  // same floor, so routes curve naturally instead of zigzagging cell to cell.
+  if (p && p.length > 1 && G.time > (ai.pullAt || 0)) {
+    ai.pullAt = G.time + 0.3;
+    b.chest(eye);
+    while (p.length > 1 && !p[0].ramp && !p[1].ramp) {
+      const dx = p[1].x - b.pos.x, dz = p[1].z - b.pos.z, l = Math.hypot(dx, dz);
+      // Only shortcut along one floor: never skip a climb or a drop.
+      const lv = levelOf(b.pos.y);
+      // (Open ground on a hillside spans levels; that's fine to cut across.)
+      const outside = p[0].ground && p[1].ground && b.pos.y < height(b.pos.x, b.pos.z) + 0.5;
+      if ((!outside && (p[0].lv !== lv || p[1].lv !== lv)) || l < 0.5 || l > 14 || wallAhead(eye, dx / l, dz / l, l)) break;
+      p.shift();
+    }
+  }
+  // A waypoint is reached on getting near it, or (for plain cell waypoints)
+  // on entering its cell: its centre may be taken by a tree or a crate.
+  const reached = (q) => Math.hypot(q.x - b.pos.x, q.z - b.pos.z) < (q.ramp ? 1.4 : 0.9) ||
+    (!q.ramp && Math.floor(q.x / 4) === Math.floor(b.pos.x / 4) && Math.floor(q.z / 4) === Math.floor(b.pos.z / 4) &&
+      Math.abs(q.lv - levelOf(b.pos.y)) <= (b.pos.y < height(b.pos.x, b.pos.z) + 0.5 ? 1 : 0));
+  while (p && (p.length > 1 || ai.pathFar) && p.length && reached(p[0])) { p.shift(); ai.wpAt = G.time; }
+  // Watchdog: no waypoint reached for a while means the route isn't working.
+  if (p && p.length && G.time - (ai.wpAt ?? G.time) > 5) {
+    ai.wpAt = G.time; ai.path = null;
+    if (g.loot) g.loot.skipUntil = G.time + 45;
+    if (!g.follow && !g.squad) { ai.goal = null; ai.think = 0; ai.wander = null; }
+    return null;
+  }
   if (p && !p.length) { ai.path = null; ai.pathAt = -1e9; }
   return p && p.length ? p[0] : null;
 }
@@ -361,6 +390,7 @@ export function updateBot(b, dt) {
   if (b.down) { crawl(b, dt); return; }
   ai.think -= dt;
   if (ai.think <= 0) { ai.think = rand(0.18, 0.32); think(b); }
+  const yaw0 = b.yaw;
 
   let wx = 0, wz = 0, jump = false;
   const e = ai.enemy;
@@ -378,7 +408,7 @@ export function updateBot(b, dt) {
     if (ai.strafeT <= 0) { ai.strafe = Math.random() < 0.5 ? -1 : 1; ai.strafeT = rand(0.5, 1.4); }
     const fwd = dist > want * 1.2 ? 1 : dist < want * 0.6 ? -0.7 : 0;
     wx = d.x * fwd + -d.z * ai.strafe * 0.8; wz = d.z * fwd + d.x * ai.strafe * 0.8;
-    if (Math.random() < dt * 0.4) jump = true;
+    if (Math.random() < dt * 0.12) jump = true;
     if (G.time - ai.acquired > ai.react) {
       b.eye(eye);
       if (W) {
@@ -450,8 +480,20 @@ export function updateBot(b, dt) {
       ai.wander = null; ai.goal = null; ai.stuck = 0;
     }
   }
-  const n = Math.hypot(wx, wz);
+  let n = Math.hypot(wx, wz);
   if (n > 1) { wx /= n; wz /= n; }
-  moveActor(b, wx, wz, jump, dt);
+  // Ease into direction changes instead of snapping, so turns are rounded.
+  // (Quicker in a fight, where dodging needs to stay sharp.)
+  const ease = Math.min(1, dt * (e && e.alive ? 9 : 5.5));
+  ai.mx = (ai.mx ?? wx) + (wx - (ai.mx ?? wx)) * ease;
+  ai.mz = (ai.mz ?? wz) + (wz - (ai.mz ?? wz)) * ease;
+  n = Math.hypot(ai.mx, ai.mz);
+  if (n > 1) { ai.mx /= n; ai.mz /= n; }
+  // Turn the body at a human rate toward wherever the logic wants to face.
+  let dy = b.yaw - yaw0;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  const turn = (e && e.alive ? 11 : 6.5) * dt;
+  b.yaw = yaw0 + Math.max(-turn, Math.min(turn, dy));
+  moveActor(b, ai.mx, ai.mz, jump, dt);
   if (b.fallDamage) { damageActor(b, b.fallDamage, null, false, 'fall'); b.fallDamage = 0; }
 }

@@ -88,7 +88,9 @@ export function initTerrain() {
       const x = -HALF + i * STEP, z = -HALF + j * STEP, k = j * N + i;
       const rn = roadNearest(x, z);
       ROAD[k] = rn ? rn.d : 1e9;
-      if (rn && H[k] > 0.25) H[k] = lerp(rn.h, H[k], smoothstep(8.5, 20, rn.d));
+      // All land is levelled to the road (low ground too, or the road floats);
+      // only real water stays, so the road bridges it.
+      if (rn && H[k] > -0.3) H[k] = lerp(rn.h, H[k], smoothstep(8.5, 20, rn.d));
     }
   }
 }
@@ -212,7 +214,10 @@ export function buildTerrain(scene, sunDir, envMap) {
       const tl = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / tl * 3.2, nz = (b.x - a.x) / tl * 3.2;
       for (const sd of [-1, 1]) {
         const vx = p.x + nx * sd, vz = p.z + nz * sd;
-        rp.push(vx, Math.max(p.h, height(vx, vz), 0.05) + 0.06, vz);
+        // Hug the levelled ground; only over water does the road keep its own
+        // height (a bridge).
+        const gh = height(vx, vz);
+        rp.push(vx, (gh > -0.25 ? gh : Math.max(p.h, 0.05)) + 0.06, vz);
         ru.push(sd < 0 ? 0 : 1, dist / 6.4);
       }
       if (k < pts.length - 1) { const i = base + k * 2; ri.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }

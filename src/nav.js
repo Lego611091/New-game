@@ -129,12 +129,13 @@ export function findPath(x0, y0, z0, x1, y1, z1) {
 function unwind(came, k, x1, z1) {
   const pts = [];
   while (came.get(k)) {
-    const [ix, iz] = k.split(',').map(Number), step = came.get(k);
-    pts.push({ x: (ix + 0.5) * W, z: (iz + 0.5) * W });
+    const [ix, iz, lv] = k.split(',').map(Number), step = came.get(k);
+    pts.push({ x: (ix + 0.5) * W, z: (iz + 0.5) * W, lv, ground: groundIn(ix, iz, lv) !== null });
     if (step.via) pts.push({ x: (step.via[0] + 0.5) * W, z: (step.via[1] + 0.5) * W, ramp: true });
     k = step.from;
   }
   pts.reverse();
-  pts[pts.length - 1] = { x: x1, z: z1 }; // end exactly on the target
+  const last = pts[pts.length - 1];
+  pts[pts.length - 1] = { x: x1, z: z1, lv: last.lv, ground: last.ground }; // end exactly on the target
   return pts;
 }

@@ -1,6 +1,6 @@
 // DOM heads-up display, minimap and full map.
 import * as THREE from 'three';
-import { WEAPONS, CONSUMABLES, RARITY, MATS, AMMO, STORM, ISLAND_R, WORLD } from '../config.js';
+import { WEAPONS, CONSUMABLES, RARITY, MATS, AMMO, STORM, ISLAND_R, WORLD, PLAYER } from '../config.js';
 import { G, aliveCount, teamed } from '../state.js';
 import { getVans, getCards } from '../squad.js';
 import { ctl } from '../player.js';
@@ -9,6 +9,7 @@ import { terrainColorAt } from '../world/terrain.js';
 import { inStorm } from '../storm.js';
 import { itemRarity } from '../items.js';
 import { BUILD_TYPES } from '../building.js';
+import { groundAt } from '../entities/actor.js';
 
 const $ = (id) => document.getElementById(id);
 let el, islandImg, mini, big;
@@ -137,7 +138,8 @@ export function updateHud(dt) {
   el.hitm.style.opacity = hitT > 0 ? 1 : 0;
   // Context hint.
   if (p.state === 'bus') el.hint.textContent = G.bus.t > 1.5 ? 'Press Space to jump' : '';
-  else if (p.state === 'sky') el.hint.textContent = 'Skydiving — steer with W A S D';
+  else if (p.state === 'sky') el.hint.textContent = 'Skydiving: look down + W to dive faster · Space to open glider';
+  else if (p.state === 'glide' && p.pos.y - groundAt(p.pos.x, p.pos.z, p.pos.y) > PLAYER.autoGlide + 8) el.hint.textContent = 'Gliding · Space to close glider and skydive';
   else el.hint.textContent = '';
   drawMini();
   if (ctl.mapOpen) drawBig();

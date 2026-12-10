@@ -11,7 +11,7 @@ export const PIECE_T = 0.22;        // wall/floor thickness
 export const PLAYER = {
   radius: 0.42, height: 1.8, eye: 1.6,
   run: 6.2, airControl: 0.45, gravity: 26, jump: 8.2, stepUp: 0.75,
-  skyFall: 32, skySpeed: 16, glideFall: 7, glideSpeed: 17, glideAt: 55,
+  skyFall: 32, skySpeed: 16, glideFall: 7, glideSpeed: 17, glideAt: 55, autoGlide: 28,
 };
 
 export const RARITY = [

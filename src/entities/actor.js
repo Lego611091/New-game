@@ -55,12 +55,20 @@ const prev = new THREE.Vector3();
 export function moveActor(a, wishX, wishZ, jump, dt) {
   const P = PLAYER;
   if (a.state === 'sky' || a.state === 'glide') {
-    const sp = a.state === 'sky' ? P.skySpeed : P.glideSpeed;
+    const sky = a.state === 'sky';
+    // Skydiving: look down and push forward to dive faster.
+    const dive = sky ? Math.min(1, Math.max(0, -(a.pitch || 0) - 0.25)) * Math.min(1, Math.hypot(wishX, wishZ)) : 0;
+    const sp = (sky ? P.skySpeed : P.glideSpeed) * (1 - dive * 0.35);
+    prev.copy(a.pos);
     a.pos.x += wishX * sp * dt;
     a.pos.z += wishZ * sp * dt;
-    a.pos.y -= (a.state === 'sky' ? P.skyFall : P.glideFall) * dt;
-    const g = groundAt(a.pos.x, a.pos.z, a.pos.y + 0.1);
-    if (a.state === 'sky' && a.pos.y - g < P.glideAt) a.state = 'glide';
+    a.pos.y -= (sky ? P.skyFall * (1 + dive * 0.6) : P.glideFall) * dt;
+    // Buildings and trees are solid in the air too.
+    collideCylinder(a.pos, P.radius + 0.1, a.pos.y + 0.2, a.pos.y + P.height + (sky ? 0 : 1));
+    const g = groundAt(a.pos.x, a.pos.z, Math.max(prev.y, a.pos.y) + 0.1);
+    // The glider opens by itself near the ground (you can open it any time
+    // before that with Space; bots open theirs at the usual height).
+    if (sky && a.pos.y - g < (a.isPlayer ? P.autoGlide : P.glideAt)) a.state = 'glide';
     if (a.pos.y <= g) { a.pos.y = g; a.state = 'ground'; a.vel.set(0, 0, 0); }
     a.moving = 0;
     return;
@@ -78,7 +86,8 @@ export function moveActor(a, wishX, wishZ, jump, dt) {
   a.pos.z += a.vel.z * dt;
   // Cliffs: the ground can't be walked up where it rises steeper than ~48°.
   // Each axis is checked on its own so you slide along the face instead of sticking.
-  if (a.pos.y < height(prev.x, prev.z) + 0.3) {
+  // (Swimmers can always climb out onto a bank.)
+  if (a.pos.y < height(prev.x, prev.z) + 0.3 && a.pos.y > WATER_Y - 0.05) {
     if (tooSteep(prev.x, prev.z, a.pos.x, prev.z, a.pos.y)) { a.pos.x = prev.x; a.vel.x = 0; }
     if (tooSteep(a.pos.x, prev.z, a.pos.x, a.pos.z, a.pos.y)) { a.pos.z = prev.z; a.vel.z = 0; }
     // Standing on a cliff face: slide down it.

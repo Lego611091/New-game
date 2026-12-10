@@ -91,6 +91,10 @@ function onKey(code) {
   if (code === 'KeyM') { ctl.mapOpen = !ctl.mapOpen; ctl.onMap(ctl.mapOpen); return; }
   if (!p || G.phase === 'over' || G.phase === 'menu') return;
   if (code === 'Space' && p.state === 'bus' && G.bus.t > 1.5) { jumpFromBus(p); return; }
+  // Skydiving: open the glider whenever you like. Gliding high up: fold it
+  // and skydive again.
+  if (code === 'Space' && p.state === 'sky') { p.state = 'glide'; return; }
+  if (code === 'Space' && p.state === 'glide' && p.pos.y - groundAt(p.pos.x, p.pos.z, p.pos.y) > PLAYER.autoGlide + 8) { p.state = 'sky'; return; }
   // Redeploy the glider when falling from high enough.
   if (code === 'Space' && p.state === 'ground' && !p.grounded && p.vel.y < -4 && p.pos.y - groundAt(p.pos.x, p.pos.z, p.pos.y) > 9) {
     p.state = 'glide'; p.vel.set(0, 0, 0); G.onToast('Glider deployed', 'loot'); return;

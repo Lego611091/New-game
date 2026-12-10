@@ -1,5 +1,6 @@
 // Items, floor loot, chests, ammo boxes and inventory rules.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WEAPONS, CONSUMABLES, AMMO, ODDS, RARITY, MATS } from './config.js';
 import { weighted, rand, pick } from './rng.js';
 
@@ -72,15 +73,65 @@ export function initLoot(scene) {
   boxMesh = mk(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x222222 }), LCAP, true);
   beamMesh = mk(new THREE.CylinderGeometry(0.12, 0.35, 1, 8, 1, true).translate(0, 0.5, 0),
     new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), LCAP, false);
-  chestMesh = mk(new THREE.BoxGeometry(1.1, 0.7, 0.7), new THREE.MeshLambertMaterial({ color: 0xe8b43c, emissive: 0x5a3c00 }), 900, true);
-  lidMesh = mk(new THREE.BoxGeometry(1.15, 0.22, 0.75), new THREE.MeshLambertMaterial({ color: 0x9b6b1e, emissive: 0x2a1a00 }), 900, true);
+  const chestMat = new THREE.MeshLambertMaterial({ map: plankTex(), vertexColors: true, emissive: 0x3a2400 });
+  chestMesh = mk(chestBodyGeo(), chestMat, 900, true);
+  lidMesh = mk(chestLidGeo(), chestMat, 900, true);
   ammoMesh = mk(new THREE.BoxGeometry(0.9, 0.5, 0.55), new THREE.MeshLambertMaterial({ color: 0x5d6b3a }), 900, true);
+}
+
+// ---------- chest model ----------
+// A wooden treasure chest: plank body with gold bands, rim and lock plate,
+// and a rounded lid on a hinge along the back edge. Origin: bottom centre.
+const CW = 1.1, CH = 0.6, CD = 0.7, WOOD = 0x9a5f2c, GOLD = 0xf2c230, DARK = 0x2a1606;
+function plankTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#d9d9d9'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = `hsl(0,0%,${78 + (i % 2) * 8}%)`; g.fillRect(0, i * 32 + 2, 128, 28);
+    g.strokeStyle = 'rgba(0,0,0,.18)';
+    for (let k = 0; k < 6; k++) { g.beginPath(); const y = i * 32 + 6 + k * 4; g.moveTo(0, y); g.bezierCurveTo(40, y + 2, 80, y - 2, 128, y + 1); g.stroke(); }
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function tinted(geo, hex, faceHex) {
+  const g = geo.index ? geo.toNonIndexed() : geo, n = g.attributes.position.count, c = new THREE.Color(hex), arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.toArray(arr, i * 3);
+  if (faceHex !== undefined) { const f = new THREE.Color(faceHex); for (let i = 12; i < 18; i++) f.toArray(arr, i * 3); } // BoxGeometry +y face
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+const boxAt = (w, h, d, x, y, z, hex, face) => tinted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex, face);
+function chestBodyGeo() {
+  const parts = [boxAt(CW, CH, CD, 0, CH / 2, 0, WOOD, DARK)]; // dark inside, seen when open
+  for (const x of [-0.38, 0.38]) parts.push(boxAt(0.09, CH + 0.02, CD + 0.03, x, CH / 2, 0, GOLD));
+  parts.push(boxAt(CW + 0.04, 0.07, CD + 0.04, 0, 0.035, 0, GOLD), boxAt(CW + 0.03, 0.05, CD + 0.03, 0, CH - 0.03, 0, GOLD));
+  for (const x of [-CW / 2, CW / 2]) for (const z of [-CD / 2, CD / 2]) parts.push(boxAt(0.1, CH + 0.03, 0.1, x * 0.97, CH / 2, z * 0.97, GOLD));
+  parts.push(boxAt(0.2, 0.22, 0.05, 0, CH - 0.12, CD / 2 + 0.02, GOLD), boxAt(0.05, 0.08, 0.02, 0, CH - 0.14, CD / 2 + 0.05, DARK));
+  return mergeGeometries(parts.map((g) => { g.deleteAttribute('normal'); g.computeVertexNormals(); return g; }));
+}
+// Lid geometry has its hinge at the origin: it sits forward (+z) of the hinge.
+function chestLidGeo() {
+  const half = (r, len, x, hex) => tinted(new THREE.CylinderGeometry(r, r, len, 14, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(x, 0, CD / 2), hex);
+  const parts = [half(CD / 2, CW, 0, WOOD)];
+  for (const x of [-0.38, 0.38]) parts.push(half(CD / 2 + 0.02, 0.09, x, GOLD));
+  for (const x of [-CW / 2 + 0.03, CW / 2 - 0.03]) parts.push(half(CD / 2 + 0.015, 0.07, x, GOLD));
+  parts.push(boxAt(0.2, 0.12, 0.05, 0, -0.02, CD + 0.02, GOLD));
+  parts.push(boxAt(CW - 0.02, 0.02, CD - 0.02, 0, 0.01, CD / 2, 0x5a3412));
+  return mergeGeometries(parts.map((g) => { if (g.index) g = g.toNonIndexed(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; }));
+}
+const opening = new Set();
+function placeLid(c, ang) {
+  obj.position.set(c.pos.x - Math.sin(c.yaw) * CD / 2, c.pos.y + CH, c.pos.z - Math.cos(c.yaw) * CD / 2);
+  obj.rotation.set(0, 0, 0); obj.rotation.order = 'YXZ'; obj.rotation.y = c.yaw; obj.rotation.x = ang; obj.scale.set(1, 1, 1);
+  obj.updateMatrix(); lidMesh.setMatrixAt(c.inst, obj.matrix); obj.rotation.order = 'XYZ';
 }
 
 export function clearLoot() {
   for (const l of loot) removeLoot(l);
   for (const c of chests) { chestMesh.setMatrixAt(c.inst, ZERO); lidMesh.setMatrixAt(c.inst, ZERO); (c.ammo ? ammoMesh : chestMesh).setMatrixAt(c.inst, ZERO); }
-  chests.length = 0; chestN = 0; ammoN = 0;
+  chests.length = 0; chestN = 0; ammoN = 0; opening.clear();
   free = []; beamFree = []; used = 0; beamUsed = 0;
 }
 
@@ -124,9 +175,9 @@ let chestN = 0, ammoN = 0;
 export function addChest(x, y, z, yaw, ammo = false) {
   if ((ammo ? ammoN : chestN) >= 900) return { pos: new THREE.Vector3(x, y, z), open: true, ammo, inst: 0 };
   const c = { pos: new THREE.Vector3(x, y, z), yaw, open: false, ammo, inst: ammo ? ammoN++ : chestN++ };
-  obj.position.set(x, y + (ammo ? 0.25 : 0.35), z); obj.rotation.set(0, yaw, 0); obj.scale.set(1, 1, 1); obj.updateMatrix();
+  obj.position.set(x, y + (ammo ? 0.25 : 0), z); obj.rotation.set(0, yaw, 0); obj.scale.set(1, 1, 1); obj.updateMatrix();
   (ammo ? ammoMesh : chestMesh).setMatrixAt(c.inst, obj.matrix);
-  if (!ammo) { obj.position.y = y + 0.8; obj.updateMatrix(); lidMesh.setMatrixAt(c.inst, obj.matrix); }
+  if (!ammo) placeLid(c, 0);
   chests.push(c);
   return c;
 }
@@ -135,8 +186,9 @@ export function getChests() { return chests; }
 export function openChest(c, opener) {
   if (c.open) return;
   c.open = true;
-  (c.ammo ? ammoMesh : chestMesh).setMatrixAt(c.inst, ZERO);
-  if (!c.ammo) lidMesh.setMatrixAt(c.inst, ZERO);
+  // Ammo boxes vanish; chests swing their lid open and stay, empty.
+  if (c.ammo) ammoMesh.setMatrixAt(c.inst, ZERO);
+  else { c.openT = 0; opening.add(c); }
   const { x, y, z } = c.pos;
   if (c.ammo) { dropLoot(rollAmmo(), x, y, z, 1); dropLoot(rollAmmo(), x, y, z, 1); return; }
   const g = rollGun(c.drop ? ODDS.drop : ODDS.chest);
@@ -165,16 +217,21 @@ export function updateLoot(time, camPos) {
       beamMesh.setMatrixAt(l.beam, obj.matrix);
     }
   }
+  for (const c of opening) {
+    c.openT += 1 / 60;
+    const k = Math.min(1, c.openT / 0.35);
+    placeLid(c, -1.95 * (1 - (1 - k) * (1 - k)));
+    if (k === 1) opening.delete(c);
+  }
   for (const m of [boxMesh, beamMesh, chestMesh, lidMesh, ammoMesh]) m.instanceMatrix.needsUpdate = true;
 }
 
 export function supplyChest(x, y, z) {
   const c = addChest(x, y, z, 0);
   c.drop = true;
-  chestMesh.setColorAt(c.inst, col.set(0x6fd3ff)); chestMesh.instanceColor.needsUpdate = true;
+  for (const m of [chestMesh, lidMesh]) { m.setColorAt(c.inst, col.set(0x8fdcff)); m.instanceColor.needsUpdate = true; }
   return c;
 }
 export function resetChestColors() {
-  for (let i = 0; i < 900; i++) chestMesh.setColorAt(i, col.set(0xffffff));
-  chestMesh.instanceColor.needsUpdate = true;
+  for (const m of [chestMesh, lidMesh]) { for (let i = 0; i < 900; i++) m.setColorAt(i, col.set(0xffffff)); m.instanceColor.needsUpdate = true; }
 }

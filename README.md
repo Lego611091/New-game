@@ -33,6 +33,13 @@ within 90 seconds, then hold **E** at a **Reboot Van** (blue boxes on the map,
 one by most towns) for 4 seconds to bring them back. Bot teammates collect and
 use cards too, including yours.
 
+## Dropping in
+
+Press **Space** to jump from the blimp. While skydiving, look down and hold
+**W** to dive faster, and press **Space** to open your glider whenever you
+like (it opens by itself about 28 m up). While gliding high up, **Space**
+folds it again to skydive. Buildings and trees are solid in the air too.
+
 ## Weapons
 
 Rifles (assault, heavy, burst), shotguns (pump, tactical, double barrel), a
