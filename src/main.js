@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { BOTS, MATS } from './config.js';
 import { G, aliveCount } from './state.js';
-import { initTerrain, buildTerrain, updateWater } from './world/terrain.js';
+import { initTerrain, buildTerrain, updateWater, noReflect } from './world/terrain.js';
 import { LOOKS as LOOKS_N, nearby as nearbyT } from './world/structures.js';
 import { initStructures, flushStructures, updateBuilds, clearWorld, makeGhost, onBreak, pieceCenter } from './world/structures.js';
 import { generateWorld, spawnLoot } from './world/mapgen.js';
@@ -18,6 +18,8 @@ import { initBot, updateBot } from './bots.js';
 import { updateRockets } from './combat.js';
 import { updateThrowables, clearThrowables } from './throwables.js';
 import { initGrass, updateGrass, resetGrass } from './world/grass.js';
+import { initLeaves, updateLeaves } from './world/leaves.js';
+import { leafTime } from './world/structures.js';
 import { initInput, requestLock, updatePlayer, updateCamera, ctl } from './player.js';
 import { initHud, updateHud, toast, feed, flashHurt, hitMarker, showHud, showMap } from './ui/hud.js';
 import { initLobby, updateLobby, showLobby, getLook, setLobbyReady } from './ui/lobby.js';
@@ -35,54 +37,94 @@ renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
 G.scene = scene;
-const SKY = new THREE.Color('#8fd3ff');
+const SKY = new THREE.Color('#78bff5');
 scene.background = SKY;
-scene.fog = new THREE.Fog(new THREE.Color('#cde9fb'), 240, 1050);
+scene.fog = new THREE.Fog(new THREE.Color('#c6defa'), 260, 1150);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 2000);
 
-scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x7a8a5a, 1.7));
-const sun = new THREE.DirectionalLight(0xffeccc, 3.0);
+scene.add(new THREE.HemisphereLight(0xc4e0ff, 0x6f7f4a, 1.55));
+// Late-afternoon sun: warm, fairly low, long shadows.
+const sun = new THREE.DirectionalLight(0xffd7a0, 3.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
-const SUN_DIR = new THREE.Vector3(0.45, 1, 0.3).normalize();
+const SUN_DIR = new THREE.Vector3(0.62, 0.58, 0.34).normalize();
+G.sunDir = SUN_DIR;
+// Soft fill from the opposite side so shadowed faces stay cool and readable.
+const fill = new THREE.DirectionalLight(0x9ec4ff, 0.55);
+fill.position.set(-0.6, 0.4, -0.4);
+scene.add(fill);
 
-// Sky dome with a soft gradient and a few clouds.
+// Sky dome: deep blue overhead, a warm glow on the horizon toward the sun.
 {
-  const geo = new THREE.SphereGeometry(1500, 32, 16);
+  const geo = new THREE.SphereGeometry(1500, 48, 24);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color('#2f86e0') }, mid: { value: new THREE.Color('#9ad8ff') }, low: { value: new THREE.Color('#e3f4ff') }, sunDir: { value: new THREE.Vector3(0.45, 1, 0.3).normalize() } },
+    uniforms: {
+      top: { value: new THREE.Color('#1f63d6') }, mid: { value: new THREE.Color('#78bff5') }, low: { value: new THREE.Color('#d9ecff') },
+      warm: { value: new THREE.Color('#ffc98f') }, sunDir: { value: SUN_DIR },
+    },
     vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 sunDir; varying vec3 vp; void main(){ float h = vp.y; vec3 c = h > 0. ? mix(mid, top, smoothstep(0., .6, h)) : mix(mid, low, smoothstep(0., -.2, h)); float s = max(dot(normalize(vp), sunDir), 0.); c += vec3(1., .93, .75) * (pow(s, 900.) * 3. + pow(s, 12.) * .25); gl_FragColor = vec4(c, 1.);\n#include <colorspace_fragment>\n}',
+    fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 warm; uniform vec3 sunDir; varying vec3 vp;
+      void main(){
+        vec3 d = normalize(vp); float h = d.y;
+        vec3 c = h > 0. ? mix(mid, top, pow(smoothstep(0., .75, h), .8)) : mix(mid, low, smoothstep(0., -.25, h));
+        vec2 sh = normalize(sunDir.xz + 1e-4); float toward = max(dot(normalize(d.xz + 1e-4), sh), 0.);
+        float band = exp(-abs(h) * 7.);
+        c = mix(c, warm, band * (.25 + .55 * pow(toward, 3.)));
+        float s = max(dot(d, sunDir), 0.);
+        c += vec3(1., .9, .7) * (pow(s, 1200.) * 4. + pow(s, 60.) * .35 + pow(s, 8.) * .18);
+        gl_FragColor = vec4(c, 1.);
+        #include <colorspace_fragment>
+      }`,
   });
   const dome = new THREE.Mesh(geo, mat);
   dome.renderOrder = -1;
   scene.add(dome);
   G.dome = dome;
-  // Soft clouds: clusters of camera-facing puffs.
-  const pc = document.createElement('canvas'); pc.width = pc.height = 128;
-  const pg = pc.getContext('2d');
-  const gr = pg.createRadialGradient(64, 64, 4, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  pg.fillStyle = gr; pg.fillRect(0, 0, 128, 128);
-  const puffTex = new THREE.CanvasTexture(pc); puffTex.colorSpace = THREE.SRGBColorSpace;
-  const puffMats = [new THREE.SpriteMaterial({ map: puffTex, fog: false, depthWrite: false, color: 0xffffff }), new THREE.SpriteMaterial({ map: puffTex, fog: false, depthWrite: false, color: 0xdfe8f2 })];
-  for (let i = 0; i < 46; i++) {
+  // Big cumulus clouds: puffs drawn bright on top and shaded blue-grey
+  // underneath, stacked into towering clusters with flat bases.
+  const puffTex = (seed, shade) => {
+    const n = 256, pc = document.createElement('canvas'); pc.width = pc.height = n;
+    const g = pc.getContext('2d');
+    let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 26; i++) {
+      const a = r() * 6.28, d = r() * 60, x = n / 2 + Math.cos(a) * d * 1.2, y = n / 2 + Math.sin(a) * d * 0.7, rad = 34 + r() * 40;
+      const gr = g.createRadialGradient(x, y, rad * 0.2, x, y, rad);
+      gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(0.6, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+    }
+    // Light from above: darken lower half, keep alpha.
+    g.globalCompositeOperation = 'source-atop';
+    const v = g.createLinearGradient(0, n * 0.25, 0, n * 0.85);
+    v.addColorStop(0, 'rgba(255,250,240,0)'); v.addColorStop(1, shade);
+    g.fillStyle = v; g.fillRect(0, 0, n, n);
+    const t = new THREE.CanvasTexture(pc); t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const texes = [puffTex(3, 'rgba(150,165,195,.9)'), puffTex(11, 'rgba(160,172,200,.85)'), puffTex(29, 'rgba(140,155,190,.9)')];
+  const mats = [];
+  for (const t of texes) for (const col of [0xffffff, 0xfff0dc, 0xffdcc0]) mats.push(new THREE.SpriteMaterial({ map: t, fog: false, depthWrite: false, color: col }));
+  const sunXZ = new THREE.Vector2(SUN_DIR.x, SUN_DIR.z).normalize();
+  for (let i = 0; i < 34; i++) {
     const g = new THREE.Group();
-    const n = 6 + (Math.random() * 6 | 0);
+    const a = Math.random() * 6.28, r = 250 + Math.random() * 750;
+    // Clouds on the sun's side catch warmer light.
+    const warmth = Math.max(0, Math.cos(a) * sunXZ.x + Math.sin(a) * sunXZ.y);
+    const n = 9 + (Math.random() * 8 | 0), wide = 1 + Math.random();
     for (let k = 0; k < n; k++) {
-      const m = new THREE.Sprite(puffMats[k < n / 2 ? 1 : 0]);
-      const sz = 30 + Math.random() * 35;
-      m.scale.set(sz * 1.5, sz, 1);
-      m.position.set((k - n / 2) * 13 + Math.random() * 10, (k < n / 2 ? 0 : 6) + Math.random() * 8, Math.random() * 24 - 12);
+      const tier = k / n;
+      const tone = warmth > 0.6 && tier > 0.4 ? 2 : warmth > 0.3 ? 1 : 0;
+      const m = new THREE.Sprite(mats[(k % 3) * 3 + tone]);
+      const sz = (55 + Math.random() * 45) * (1.15 - tier * 0.45);
+      m.scale.set(sz * 1.4, sz, 1);
+      m.position.set((Math.random() - 0.5) * 90 * wide * (1 - tier * 0.6), tier * 70 + Math.random() * 12, (Math.random() - 0.5) * 50);
       g.add(m);
     }
-    const a = Math.random() * 6.28, r = 150 + Math.random() * 650;
-    g.position.set(Math.cos(a) * r, 240 + Math.random() * 90, Math.sin(a) * r);
+    g.position.set(Math.cos(a) * r, 190 + Math.random() * 110, Math.sin(a) * r);
     scene.add(g);
   }
 }
@@ -102,9 +144,9 @@ resize();
 // ---------- setup ----------
 function boot() {
   initTerrain();
-  buildTerrain(scene);
+  buildTerrain(scene, SUN_DIR);
   initStructures(scene);
-  initGrass(scene);
+  noReflect.push(initGrass(scene), initLeaves(scene));
   initCharacters(scene);
   initLoot(scene);
   initStorm(scene);
@@ -269,7 +311,7 @@ document.addEventListener('pointerlockerror', () => { ctl.fallback = true; });
 let last = performance.now();
 let stormMix = 0;
 const sparkle = new THREE.Vector3();
-const FOG_CLEAR = new THREE.Color('#cde9fb'), FOG_STORM = new THREE.Color('#6a2fb8');
+const FOG_CLEAR = new THREE.Color('#c6defa'), FOG_STORM = new THREE.Color('#6a2fb8');
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -295,6 +337,8 @@ function frame(now) {
     burst(sparkle, Math.random() < 0.5 ? 0xffe27a : 0xfff6c8, 1, 0.4, 1.6);
   }
   updateGrass(camera.position, now / 1000, camera.position.y < 90);
+  leafTime.value = now / 1000;
+  if (G.phase !== 'menu') updateLeaves(camera, dt, now / 1000);
   updateHud(dt);
   // Sun shadows follow the camera's focus.
   const focus = p.state === 'bus' ? G.bus.pos : p.pos;
@@ -306,7 +350,7 @@ function frame(now) {
   stormMix += ((storming ? 1 : 0) - stormMix) * Math.min(1, dt * 3);
   $('stormTint').style.opacity = stormMix.toFixed(2);
   scene.fog.color.copy(FOG_CLEAR).lerp(FOG_STORM, stormMix);
-  scene.fog.near = 240 - stormMix * 220; scene.fog.far = 1050 - stormMix * 900;
+  scene.fog.near = 260 - stormMix * 240; scene.fog.far = 1150 - stormMix * 1000;
   flushStructures();
   renderer.render(scene, camera);
 }

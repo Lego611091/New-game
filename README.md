@@ -41,7 +41,8 @@ src/
   config.js          all tuning data: weapons, rarities, storm, materials
   throwables.js      grenades, campfires, spike traps
   world/vending.js   vending machines and piñatas
-  world/grass.js     swaying grass around the camera
+  world/grass.js     swaying grass and wildflowers around the camera
+  world/leaves.js    autumn leaves drifting down in the woods
   state.js           shared match state
   player.js          input, third-person camera, player actions
   bots.js            AI: drop, loot, storm rotation, combat, panic walls

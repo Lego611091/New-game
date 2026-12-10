@@ -7,6 +7,7 @@ import { coveredAt } from './structures.js';
 const N = 6000, SP = 0.85, R = 34;
 let mesh, uTime, cx = 1e9, cz = 1e9;
 const cache = new Map();
+const FLOWERS = [[0.62, 0.36, 0.9], [0.98, 0.78, 0.2], [0.95, 0.95, 0.9], [0.95, 0.45, 0.35]];
 const c = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 
 function tuftGeo() {
@@ -46,6 +47,7 @@ export function initGrass(scene) {
   mesh.receiveShadow = true;
   mesh.count = 0;
   scene.add(mesh);
+  return mesh;
 }
 
 const hash = (i, j, s) => { const v = Math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
@@ -57,6 +59,11 @@ function cell(i, j) {
   const x = (i + hash(i, j, 1)) * SP, z = (j + hash(i, j, 2)) * SP;
   const h = grassAt(x, z, c);
   e = h === false || hash(i, j, 3) < 0.25 ? null : { x, z, y: h, r: c.r, g: c.g, b: c.b, s: 0.32 + hash(i, j, 4) * 0.4, rot: hash(i, j, 5) * 6.28 };
+  // Wildflower patches: purple, gold and white tufts clustered in drifts.
+  if (e && hash(i, j, 6) < 0.09 * Math.max(0, Math.sin(x * 0.05 + 1.3) * Math.sin(z * 0.043 + 0.4) * 2 + 0.25)) {
+    const f = FLOWERS[(hash(i, j, 7) * FLOWERS.length) | 0];
+    e.r = f[0]; e.g = f[1]; e.b = f[2]; e.s *= 0.8;
+  }
   if (cache.size > 60000) cache.clear();
   cache.set(k, e);
   return e;

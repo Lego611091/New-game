@@ -25,21 +25,23 @@ function addToCell(ix, iz, o) {
 function removeFromCells(o) { for (const k of o.cells) cells.get(k)?.delete(o); }
 
 // ---------- textures ----------
-const TS = 256;
-function makeTex(draw) {
+let TS = 256;
+function makeTex(draw, size = 256) {
+  TS = size;
   const c = document.createElement('canvas');
   c.width = c.height = TS;
   draw(c.getContext('2d'));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
+  TS = 256;
   return t;
 }
 // Seeded noise speckle so surfaces don't look flat.
 function grain(g, amt, seed = 1) {
   let s = seed * 9301;
   const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 2600; i++) {
+  for (let i = 0; i < 2600 * (TS / 256) ** 2; i++) {
     g.fillStyle = r() < 0.5 ? `rgba(0,0,0,${amt * r()})` : `rgba(255,255,255,${amt * r()})`;
     g.fillRect(r() * TS, r() * TS, 2 + r() * 3, 1 + r() * 2);
   }
@@ -105,8 +107,74 @@ function corrugated(g, col) {
   for (let i = 0; i < 30; i++) g.fillRect((i * 53) % TS, TS - 20 - (i * 17) % 40, 3, 20 + (i * 7) % 30); // rust streaks
   grain(g, 0.08, 11);
 }
+// Rough vertical boards lashed to cross beams: the classic build-wall look.
+function woodWall(g) {
+  const n = TS, u = n / 256;
+  let sd = 41; const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  g.fillStyle = '#3d2614'; g.fillRect(0, 0, n, n);
+  const tones = ['#b9824a', '#c99456', '#a8733f', '#d1a066', '#9d6836', '#bf8a50'];
+  for (let x = 0; x < n;) {
+    const w = (30 + r() * 14) * u, top = r() * 10 * u, c = tones[(r() * tones.length) | 0];
+    g.fillStyle = c; g.fillRect(x + 2 * u, top, w - 4 * u, n - top - r() * 8 * u);
+    const lg = g.createLinearGradient(x, 0, x + w, 0);
+    lg.addColorStop(0, 'rgba(255,235,200,.35)'); lg.addColorStop(0.18, 'rgba(255,235,200,0)'); lg.addColorStop(0.8, 'rgba(0,0,0,0)'); lg.addColorStop(1, 'rgba(40,20,5,.45)');
+    g.fillStyle = lg; g.fillRect(x + 2 * u, top, w - 4 * u, n);
+    for (let k = 0; k < 7; k++) { g.fillStyle = `rgba(70,40,15,${0.15 + r() * 0.2})`; g.fillRect(x + 4 * u + r() * (w - 10 * u), top, 1.2 * u, n); }
+    if (r() < 0.6) { g.fillStyle = 'rgba(70,40,15,.55)'; g.beginPath(); g.ellipse(x + w / 2, r() * n, 3 * u, 6 * u, 0, 0, 7); g.fill(); }
+    x += w;
+  }
+  const beam = (y, h) => {
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, y + h, n, 6 * u);
+    g.fillStyle = '#8c5a2c'; g.fillRect(0, y, n, h);
+    g.fillStyle = 'rgba(255,225,170,.35)'; g.fillRect(0, y, n, 3 * u);
+    g.fillStyle = 'rgba(40,20,5,.4)'; g.fillRect(0, y + h - 3 * u, n, 3 * u);
+    for (let k = 0; k < 10; k++) { g.fillStyle = 'rgba(60,30,10,.25)'; g.fillRect(r() * n, y + 4 * u + r() * (h - 8 * u), 30 * u, 1.2 * u); }
+    // Rope lashings.
+    for (const lx of [n * 0.12, n * 0.5, n * 0.88]) {
+      g.fillStyle = '#d9c08a'; g.fillRect(lx - 7 * u, y - 3 * u, 14 * u, h + 6 * u);
+      g.fillStyle = 'rgba(90,60,20,.55)';
+      for (let k = 0; k < h + 6 * u; k += 4 * u) g.fillRect(lx - 7 * u, y - 3 * u + k, 14 * u, 1.4 * u);
+    }
+  };
+  beam(14 * u, 22 * u); beam(n - 40 * u, 22 * u);
+  g.strokeStyle = '#5a3a1c'; g.lineWidth = 8 * u; g.strokeRect(4 * u, 4 * u, n - 8 * u, n - 8 * u);
+  grain(g, 0.08, 3);
+}
+// Cream plaster between dark oak beams, with an X brace in the lower panels.
+function timber(g, win) {
+  const n = TS;
+  g.fillStyle = '#efe1c2'; g.fillRect(0, 0, n, n);
+  grain(g, 0.07, 23);
+  const beam = (x0, y0, x1, y1, w = 14) => {
+    g.strokeStyle = '#3f2a1b'; g.lineWidth = w; g.lineCap = 'square';
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    g.strokeStyle = 'rgba(255,220,170,.18)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(x0 - 3, y0 - 3); g.lineTo(x1 - 3, y1 - 3); g.stroke();
+  };
+  beam(0, 8, n, 8, 18); beam(0, n - 8, n, n - 8, 18); beam(8, 0, 8, n, 16); beam(n - 8, 0, n - 8, n, 16);
+  beam(0, n * 0.56, n, n * 0.56, 12);
+  if (win) {
+    // Warm-lit window with dark mullions.
+    const x = 70, y = 54, w = 116, h = 74;
+    g.fillStyle = '#3f2a1b'; g.fillRect(x - 10, y - 10, w + 20, h + 20);
+    const gr = g.createLinearGradient(x, y, x, y + h);
+    gr.addColorStop(0, '#ffe7a6'); gr.addColorStop(1, '#f0a24a');
+    g.fillStyle = gr; g.fillRect(x, y, w, h);
+    g.fillStyle = '#3f2a1b'; g.fillRect(x + w / 2 - 4, y, 8, h); g.fillRect(x, y + h / 2 - 3, w, 6);
+    g.fillStyle = '#6b4a2e'; g.fillRect(x - 14, y + h + 8, w + 28, 10);
+    beam(28, n * 0.56, 128, n - 8, 10); beam(228, n * 0.56, 128, n - 8, 10);
+  } else {
+    beam(n * 0.5, 0, n * 0.5, n, 12);
+    beam(16, n * 0.56, n * 0.5, n - 8, 10); beam(n - 16, n * 0.56, n * 0.5, n - 8, 10);
+    beam(16, 16, n * 0.5, n * 0.56, 10);
+  }
+  // Grime near the bottom.
+  const dg = g.createLinearGradient(0, n * 0.7, 0, n);
+  dg.addColorStop(0, 'rgba(80,60,40,0)'); dg.addColorStop(1, 'rgba(80,60,40,.25)');
+  g.fillStyle = dg; g.fillRect(0, 0, n, n);
+}
 const LOOK_TEX = {
-  wood: (g) => { planks(g, '#a8773f', '#b8864b', '#c99a5b'); g.strokeStyle = '#6b4627'; g.lineWidth = 12; g.strokeRect(6, 6, TS - 12, TS - 12); g.beginPath(); g.moveTo(12, 12); g.lineTo(TS - 12, TS - 12); g.stroke(); },
+  wood: (g) => woodWall(g),
   brick: (g) => { bricks(g, '#b5655a', '#7c4a40', ['#b5655a', '#a85a4f', '#bf7064', '#9c5247']); g.strokeStyle = '#5e3a33'; g.lineWidth = 10; g.strokeRect(5, 5, TS - 10, TS - 10); },
   metal: (g) => { corrugated(g, ['#8592a0', '#c3ccd6']); g.strokeStyle = '#59636e'; g.lineWidth = 12; g.strokeRect(6, 6, TS - 12, TS - 12); for (const [x, y] of [[18, 18], [TS - 18, 18], [18, TS - 18], [TS - 18, TS - 18]]) { g.fillStyle = '#e6ebf0'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); } },
   siding: (g) => siding(g),
@@ -121,6 +189,8 @@ const LOOK_TEX = {
   concrete: (g) => { g.fillStyle = '#a6a6a2'; g.fillRect(0, 0, TS, TS); grain(g, 0.2, 19); g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = 3; g.strokeRect(2, 2, TS - 4, TS - 4); },
   corr: (g) => corrugated(g, ['#5d7f95', '#8fb0c4']),
   corrWin: (g) => { corrugated(g, ['#5d7f95', '#8fb0c4']); windowPane(g, 30, 30, TS - 60, 50, '#3d4c57', ['#cfe9f6', '#5d8fb0']); },
+  timber: (g) => timber(g, false),
+  timberWin: (g) => timber(g, true),
 };
 // Look index -> name. 0..2 match build materials (player builds).
 export const LOOKS = Object.keys(LOOK_TEX);
@@ -162,7 +232,7 @@ const tmpCol = new THREE.Color();
 export function initStructures(scene) {
   const box = new THREE.BoxGeometry(1, 1, 1);
   piecePools = LOOKS.map((k, i) => {
-    const p = new Pool(scene, box, new THREE.MeshLambertMaterial({ map: makeTex(LOOK_TEX[k]) }), i < 3 ? CAP : 3000);
+    const p = new Pool(scene, box, new THREE.MeshLambertMaterial({ map: makeTex(LOOK_TEX[k], k === 'wood' ? 512 : 256) }), i < 3 ? CAP : 3000);
     p.color(0, tmpCol.set(1, 1, 1));
     return p;
   });
@@ -180,10 +250,13 @@ export function initStructures(scene) {
   tri.setAttribute('uv', new THREE.Float32BufferAttribute(tu, 2));
   tri.computeVertexNormals();
   gablePools = {};
-  for (const k of ['siding', 'brickWall']) {
+  for (const k of ['siding', 'brickWall', 'timber']) {
     gablePools[k] = new Pool(scene, tri, new THREE.MeshLambertMaterial({ map: makeTex(LOOK_TEX[k]), side: THREE.DoubleSide }), 1500);
     gablePools[k].color(0, tmpCol.set(1, 1, 1));
   }
+  gablePools.chimney = new Pool(scene, box, new THREE.MeshLambertMaterial({ map: makeTex(LOOK_TEX.stone) }), 300);
+  gablePools.chimney.color(0, tmpCol.set(1, 1, 1));
+  gablePools.chimneyCap = new Pool(scene, box, new THREE.MeshLambertMaterial({ color: 0x4a4540 }), 300);
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 1, 6).translate(0, 0.5, 0);
   // Three stacked tiers read as a fir; a lumpy blob reads as a leafy crown.
   const pineGeo = mergeGeos([
@@ -191,16 +264,16 @@ export function initStructures(scene) {
     new THREE.ConeGeometry(0.78, 0.46, 8).translate(0, 0.53, 0),
     new THREE.ConeGeometry(0.52, 0.42, 8).translate(0, 0.79, 0),
   ]);
-  const roundGeo = lumpy(new THREE.IcosahedronGeometry(1, 1));
+  const roundGeo = crownGeo();
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const carGeo = new THREE.BoxGeometry(1, 1, 1);
   const flat = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
   propPools = {
     trunk: new Pool(scene, trunkGeo, flat(0x7a5232), 5200),
-    pine: new Pool(scene, pineGeo, flat(0x2f7d3b), 3200),
+    pine: new Pool(scene, pineGeo, flat(0x2c7442), 3200),
     pineSnow: new Pool(scene, pineGeo, flat(0xe6eef2), 900),
-    round: new Pool(scene, roundGeo, flat(0x58a43a), 2400),
-    roundDark: new Pool(scene, roundGeo, flat(0x3f6430), 700),
+    round: new Pool(scene, roundGeo, swayMat(), 2400),
+    roundDark: new Pool(scene, roundGeo, swayMat(), 700),
     deadTrunk: new Pool(scene, trunkGeo, flat(0x4d4136), 500),
     cactus: new Pool(scene, new THREE.CylinderGeometry(0.32, 0.36, 1, 8).translate(0, 0.5, 0), flat(0x3f8f4a), 1800),
     rock: new Pool(scene, rockGeo, flat(0x9a9a92), 1100),
@@ -211,10 +284,56 @@ export function initStructures(scene) {
     pinCone: new Pool(scene, new THREE.ConeGeometry(0.5, 1, 10), flat(0xffffff), 300),
     carTop: new Pool(scene, carGeo, flat(0xffffff), 400),
   };
-  for (const k of ['car', 'vend', 'vendPanel', 'pinBody', 'pinCone']) propPools[k].color(0, tmpCol.set(1, 1, 1));
+  for (const k of ['car', 'vend', 'vendPanel', 'pinBody', 'pinCone', 'round', 'roundDark']) propPools[k].color(0, tmpCol.set(1, 1, 1));
   propPools.carTop.color(0, tmpCol.set(1, 1, 1));
 }
 
+// Several soft blobs merged into one billowing crown, darker underneath.
+function crownGeo() {
+  const pos = [], nrm = [], col = [];
+  const blobs = [[0, 0.15, 0, 0.95], [0.62, -0.1, 0.2, 0.62], [-0.55, -0.05, -0.3, 0.66], [0.1, -0.12, -0.62, 0.6], [-0.2, -0.1, 0.6, 0.6], [0.05, 0.72, 0.05, 0.6]];
+  const v = new THREE.Vector3();
+  for (const [bx, by, bz, br] of blobs) {
+    const g = new THREE.IcosahedronGeometry(1, 2);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const k = 0.9 + 0.12 * Math.sin(v.x * 9.1 + v.y * 7.3 + v.z * 5.7 + bx * 10);
+      nrm.push(v.x, v.y, v.z);
+      pos.push(bx + v.x * br * k, by + v.y * br * k * 0.85, bz + v.z * br * k);
+      const shade = 0.62 + 0.5 * THREE.MathUtils.smoothstep(by + v.y * br, -0.7, 1.1);
+      col.push(shade, shade, shade);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+export const leafTime = { value: 0 };
+function swayMat() {
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = leafTime;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float ph = instanceMatrix[3][0] * 0.13 + instanceMatrix[3][2] * 0.11;
+      float sw = sin(uTime * 1.3 + ph) * 0.05 + sin(uTime * 2.7 + ph * 2.) * 0.02;
+      transformed.x += sw * (position.y + 0.8);
+      transformed.z += sw * 0.6 * (position.y + 0.8);`);
+  };
+  return m;
+}
+const AUTUMN = [0xe2552a, 0xcf3b2b, 0xef8a2a, 0xf2b23a, 0xe86f2c, 0xb5302c, 0xf4c84a];
+const SUMMER = [0x62b23c, 0x4f9a34, 0x7cc244, 0x6bb83c, 0x58a83a];
+const SWAMPY = [0x3f6430, 0x4b6b2c, 0x56702f];
+function crownColor(x, z, dark) {
+  const h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+  if (dark) return SWAMPY[(h * SWAMPY.length) | 0];
+  const autumn = Math.sin(x * 0.0065 + 1) * Math.cos(z * 0.0055 - 0.7) > -0.15;
+  const list = (autumn ? h < 0.85 : h < 0.15) ? AUTUMN : SUMMER;
+  return list[((h * 97) % 1 * list.length) | 0];
+}
 function mergeGeos(list) {
   const pos = [], nrm = [];
   for (const g0 of list) {
@@ -303,6 +422,18 @@ export function addGable(group, x, y, z, axis, flip, color, look = 'siding') {
   gablePool.set(i, tmpObj.matrix);
   gablePool.color(i, tmpCol.set(color));
   group.gables.push([gablePools[look] ? look : 'siding', i]);
+}
+
+// A stone chimney poking out of a roof; goes when the roof does.
+export function addChimney(group, x, y, z, h) {
+  const a = gablePools.chimney.alloc(), b = gablePools.chimneyCap.alloc();
+  if (a < 0 || b < 0) return;
+  tmpObj.rotation.set(0, 0, 0);
+  tmpObj.position.set(x, y + h / 2, z); tmpObj.scale.set(1.1, h, 1.1); tmpObj.updateMatrix();
+  gablePools.chimney.set(a, tmpObj.matrix);
+  tmpObj.position.set(x, y + h + 0.1, z); tmpObj.scale.set(1.35, 0.22, 1.35); tmpObj.updateMatrix();
+  gablePools.chimneyCap.set(b, tmpObj.matrix);
+  group.gables.push(['chimney', a], ['chimneyCap', b]);
 }
 
 export function getPiece(key) { return pieces.get(key); }
@@ -464,9 +595,10 @@ export function addProp(kind, x, z, s, opt = {}) {
     propPools.trunk.set(ti, tmpObj.matrix); pr.insts.push(['trunk', ti]);
     const ci = propPools[crown].alloc();
     if (pine) { tmpObj.position.set(x, y + 1.8 * s, z); tmpObj.scale.set(2.6 * s, 7.5 * s, 2.6 * s); }
-    else { tmpObj.position.set(x, y + 4.6 * s, z); tmpObj.scale.set(2.9 * s, 2.5 * s, 2.9 * s); tmpObj.rotation.y = x; }
+    else { tmpObj.position.set(x, y + 4.7 * s, z); tmpObj.scale.set(2.6 * s, 2.5 * s, 2.6 * s); tmpObj.rotation.y = x; }
     tmpObj.updateMatrix();
     propPools[crown].set(ci, tmpObj.matrix); pr.insts.push([crown, ci]);
+    if (!pine) propPools[crown].color(ci, tmpCol.set(crownColor(x, z, opt.dark)));
   } else if (kind === 'deadtree') {
     pr.r = 0.4 * s; pr.h = 7 * s; pr.maxHp = pr.hp = 100; pr.mat = 0;
     for (const [ox, oy, sx, sy, rz] of [[0, -0.3, 0.8, 5.5, 0], [0.5, 3, 0.4, 2.2, -0.7], [-0.4, 3.6, 0.35, 1.8, 0.8]]) {

@@ -5,7 +5,7 @@ import { CELL, LEVEL_H, ODDS, ISLAND_R, WATER_Y } from '../config.js';
 import { mulberry32, fbm } from '../rng.js';
 import { POIS, distToRoad, distToRiver, biome, RIVER_W } from './pois.js';
 import { height, roadWaterPoints, SNOW_Y } from './terrain.js';
-import { placePiece, addProp, getPiece, removePiece, pieceKey, addGable, LOOK } from './structures.js';
+import { placePiece, addProp, getPiece, removePiece, pieceKey, addGable, addChimney, LOOK } from './structures.js';
 import { dropLoot, addChest, rollGun, rollCons, rollAmmo, ammoFor } from '../items.js';
 import { stockMachines, setPinatas } from './vending.js';
 
@@ -14,6 +14,7 @@ const SIDING = [0xf6f1e7, 0xcfe2f1, 0xf5dcb3, 0xd6e9c6, 0xf2cbc2, 0xe4dcf2, 0xff
 const ROOFS = [0x9b3b32, 0x3c4f66, 0x5b4a3f, 0x2f5d50, 0x6b6b6b, 0x7a3e5c];
 // How each kind of building looks. Hit points still come from the material.
 const STYLES = {
+  cottage: { wall: 'timber', win: 'timberWin', floor: 'floorWood', top: 'shingle', gable: true, tint: [0xffffff, 0xfff4e0, 0xf6ecdc, 0xffeed2], roofs: [0x5a3b2c, 0x7a3a2a, 0x4a3a33, 0x8a4a2a], chimney: true },
   house: { wall: 'siding', win: 'sidingWin', floor: 'floorWood', top: 'shingle', gable: true, tint: SIDING },
   brick: { wall: 'brickWall', win: 'brickWin', floor: 'floorWood', top: 'concrete', gable: 'low' },
   shop: { wall: 'brickWall', win: 'brickWin', front: 'shop', floor: 'concrete', top: 'concrete' },
@@ -26,9 +27,10 @@ const CAR_COLORS = [0xd64545, 0x3d7bd9, 0xeeeeee, 0x2a9d8f, 0xe9c46a, 0x333333, 
 // A rectangular building of w×d cells, `stories` high, starting at build level b0.
 function building(rng, ix0, iz0, w, d, stories, mat, spots, opt = {}) {
   const b0 = opt.base || 0;
-  const st = STYLES[opt.style || ['house', 'brick', 'industrial'][mat]];
+  const st = STYLES[opt.style || (mat === 0 && vr() < 0.55 ? 'cottage' : ['house', 'brick', 'industrial'][mat])];
   const tint = st.tint ? st.tint[(vr() * st.tint.length) | 0] : null;
-  const roofCol = ROOFS[(vr() * ROOFS.length) | 0];
+  const roofs = st.roofs || ROOFS;
+  const roofCol = roofs[(vr() * roofs.length) | 0];
   const gable = st.gable && !opt.hollow && !opt.noRoof && (st.gable === true || stories === 1) && Math.min(w, d) <= 4;
   const inside = (i, j) => i >= ix0 && i < ix0 + w && j >= iz0 && j < iz0 + d;
   for (let lv = 0; lv <= stories; lv++) {
@@ -89,6 +91,7 @@ function pitchedRoof(ix0, iz0, w, d, lv, st, tint, roofCol) {
       if (d > 1) roof({ type: 'ramp', ix: i, iz: iz0 + d - 1, lv, dir: 3 });
       for (let j = iz0 + 1; j < iz0 + d - 1; j++) roof({ type: 'floor', ix: i, iz: j, lv: lv + 1 });
     }
+    if (st.chimney) addChimney(group, ix0 * W + 1.3, y, iz0 * W + Math.min(d * W / 2, W) * 0.55, LEVEL_H + 1.6);
     for (const x of [ix0 * W, (ix0 + w) * W]) {
       addGable(group, x, y, iz0 * W, 'x', false, wallCol, st.wall);
       if (d > 1) addGable(group, x, y, (iz0 + d) * W, 'x', true, wallCol, st.wall);
@@ -100,6 +103,7 @@ function pitchedRoof(ix0, iz0, w, d, lv, st, tint, roofCol) {
       if (w > 1) roof({ type: 'ramp', ix: ix0 + w - 1, iz: j, lv, dir: 2 });
       for (let i = ix0 + 1; i < ix0 + w - 1; i++) roof({ type: 'floor', ix: i, iz: j, lv: lv + 1 });
     }
+    if (st.chimney) addChimney(group, ix0 * W + Math.min(w * W / 2, W) * 0.55, y, iz0 * W + 1.3, LEVEL_H + 1.6);
     for (const z of [iz0 * W, (iz0 + d) * W]) {
       addGable(group, ix0 * W, y, z, 'z', false, wallCol, st.wall);
       if (w > 1) addGable(group, (ix0 + w) * W, y, z, 'z', true, wallCol, st.wall);

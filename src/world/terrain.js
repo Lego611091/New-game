@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Water } from 'three/examples/jsm/objects/Water.js';
 import { WORLD, ISLAND_R, WATER_Y } from '../config.js';
 import { fbm, noise, smoothstep, lerp, clamp } from '../rng.js';
 import { POIS, ROADS, HILLS, RIVER_W, distToRoad, distToRiver, biome, poiY } from './pois.js';
@@ -147,7 +148,8 @@ function detailTex() {
     for (let i = 0; i < 400; i++) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(r() * n, r() * n, 2, 2); }
   }, WORLD / 7);
 }
-export function buildTerrain(scene) {
+export const noReflect = [];
+export function buildTerrain(scene, sunDir) {
   const geo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -205,20 +207,38 @@ export function buildTerrain(scene) {
     g.putImageData(img, 0, 0);
   }, WORLD / 18);
   waterNormals.colorSpace = THREE.NoColorSpace;
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(WORLD * 4, WORLD * 4),
-    new THREE.MeshPhongMaterial({ color: 0x1b8fd2, transparent: true, opacity: 0.86, shininess: 140, specular: 0xd8f0ff, normalMap: waterNormals, normalScale: new THREE.Vector2(0.35, 0.35) }),
-  );
+  // Mirror-like water: a planar reflection of the island, broken up by
+  // ripples, bright turquoise when looking straight down.
+  const water = new Water(new THREE.PlaneGeometry(WORLD * 4, WORLD * 4), {
+    textureWidth: 512, textureHeight: 512, waterNormals, sunDirection: sunDir || new THREE.Vector3(0.6, 0.6, 0.3).normalize(),
+    sunColor: 0xfff0d8, waterColor: 0x14a2cf, distortionScale: 1.6, fog: true, alpha: 0.92,
+  });
+  const fs = water.material.fragmentShader;
+  water.material.fragmentShader = fs
+    .replace('float rf0 = 0.3;', 'float rf0 = 0.22;')
+    .replace(/vec3 albedo = mix\([^;]*;/, `vec3 refl = reflectionSample * vec3(0.7, 0.9, 1.0);
+      vec3 deep = waterColor * (0.6 + 0.5 * max(0.0, dot(surfaceNormal, eyeDirection)));
+      vec3 albedo = mix(deep + sunColor * diffuseLight * 0.06, refl + reflectionSample * specularLight, reflectance);`);
+  water.material.uniforms.size.value = 6;
+  water.material.transparent = true;
   water.rotation.x = -Math.PI / 2;
   water.position.y = WATER_Y;
+  // Skip small, busy things in the reflection to keep it cheap.
+  const draw = water.onBeforeRender.bind(water);
+  water.onBeforeRender = (...a) => {
+    const hidden = [];
+    for (const o of noReflect) if (o.visible) { o.visible = false; hidden.push(o); }
+    draw(...a);
+    for (const o of hidden) o.visible = true;
+  };
   scene.add(water);
+  waterMat = water.material;
   return { mesh, water };
 }
 
-let waterNormals = null;
+let waterNormals = null, waterMat = null;
 export function updateWater(t) {
-  if (!waterNormals) return;
-  waterNormals.offset.set(t * 0.004, t * 0.0025);
+  if (waterMat) waterMat.uniforms.time.value = t * 0.6;
 }
 function roadTex() {
   const t = canvasTex(128, (g, n) => {
