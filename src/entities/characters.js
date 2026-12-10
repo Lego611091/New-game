@@ -170,7 +170,7 @@ export class CharacterRenderer {
       }
     }
     const p = pose(a, time);
-    Q.setFromAxisAngle(V.set(0, 1, 0), a.yaw);
+    Q.setFromAxisAngle(V.set(0, 1, 0), a.vehicle ? a.vehicle.yaw : a.yaw);
     F.root.compose(a.pos, Q, ONE);
     if (p.drop) F.root.multiply(tr(0, -p.drop, 0));
     if (p.body) F.root.multiply(tr(0, 0.95, 0)).multiply(rx(p.body)).multiply(tr(0, -0.95, 0));
@@ -223,12 +223,12 @@ export class CharacterRenderer {
     if (o.hat === 'cap') { this.put('capTop', slot, F.head, 0, 0.075, 0.004); this.put('capBrim', slot, F.head, 0, 0.07, -0.08); this.hidePart('hairShort', slot); }
     // Held item.
     const it = a.item;
-    if (a.state === 'ground' && it && it.kind === 'gun') {
+    if (a.state === 'ground' && !a.vehicle && it && it.kind === 'gun') {
       if (it.rarity !== a._gunR) { this.pools.gun.setColorAt(slot, col.set(RARITY[it.rarity].color).multiplyScalar(0.8)); this.pools.gun.instanceColor.needsUpdate = true; a._gunR = it.rarity; }
       F.aim.copy(F.chest).multiply(tr(0.12, 0.3, -0.05)).multiply(rx(p.aimPitch));
       drawGun(this, slot, WEAPONS[it.w].kind, F.aim);
       this.hidePart('pickHandle', slot); this.hidePart('pickHead', slot);
-    } else if (a.state === 'ground' && (!it || a.sel === 0) && !a.emoteT) {
+    } else if (a.state === 'ground' && !a.vehicle && (!it || a.sel === 0) && !a.emoteT) {
       // Gripped near the end, hanging down past the hand; head at the bottom.
       F.tmp.copy(F.haR).multiply(tr(0, -0.05, 0)).multiply(rx(0.35));
       this.put('pickHandle', slot, F.tmp, 0, -0.3, 0);
@@ -290,6 +290,14 @@ function pose(a, time) {
   if (a.state === 'glide') {
     p.armL = arm(Math.PI - 0.25, 0.35, 0.1); p.armR = arm(Math.PI - 0.25, 0.35, 0.1);
     p.legL = leg(0.15 + Math.sin(time * 3) * 0.08, -0.25); p.legR = leg(0.1 - Math.sin(time * 3) * 0.08, -0.3);
+    return p;
+  }
+  if (a.vehicle) {
+    // Seated: thighs forward, shins down; the driver holds the wheel.
+    p.legL = leg(1.5, -1.45, 0.1, 0.06); p.legR = leg(1.5, -1.45, 0.1, 0.06);
+    p.lean = -0.08; p.headPitch = (a.pitch || 0) * 0.3;
+    if (a.seat === 0) { p.armL = arm(0.95, 0.12, 0.55); p.armR = arm(0.95, 0.12, 0.55); }
+    else { p.armL = arm(0.35, 0.18, 0.9); p.armR = arm(0.35, 0.18, 0.9); }
     return p;
   }
   if (a.down) {

@@ -51,6 +51,24 @@ one-shot **Heavy Sniper** that also wrecks builds) and a rocket launcher.
 Rarer colours hit harder; the Minigun and Heavy Sniper only come in epic and
 legendary.
 
+## Vehicles
+
+Pickup trucks are parked beside the roads and at the edge of towns; speedboats
+wait in the rivers, lakes and along the coast. Walk up and press **E** to
+drive. Bot teammates within about 16 m hop into the free seats and get out
+with you.
+
+- **W / S**: gas and reverse (S brakes first), **A / D** steer, **Space**
+  handbrake (slides the back out). **E** gets out.
+- The camera swings back behind you when you leave the mouse alone.
+- Trucks follow the ground on all four wheels, roll back down hills, take off
+  from ramps and hills, and stop at cliffs and deep water. Boats are fast on
+  water and crawl on land.
+- Crashing into walls, trees and other vehicles damages both. Running people
+  over hurts them (not teammates).
+- Vehicles have health: bullets, pickaxes and explosions wear them down, and a
+  wrecked one blows up and throws everyone out.
+
 ## Terrain
 
 Roads wind across the island on smooth curves, and the ground is levelled
@@ -80,6 +98,7 @@ reflections in the water; Low turns off shadows and grass.
 | Hold B | Emote wheel: move the mouse to pick, release |
 | E | Buy from a vending machine (price cycles wood/brick/metal), smash a piñata |
 | M | Full map |
+| E at a truck or boat | Drive; then W/S gas and reverse, A/D steer, Space handbrake, E to get out |
 
 Items include grenades, campfires (heal nearby) and spike traps.
 
@@ -98,6 +117,7 @@ src/
   state.js           shared match state
   player.js          input, third-person camera, player actions
   bots.js            AI: drop, loot, storm rotation, combat, panic walls
+  vehicles.js        trucks and boats: models, spawning, driving physics, seats, damage
   nav.js             bot pathfinding through buildings (doors, stairs) on the build grid
   combat.js          hitscan, rockets, damage, eliminations, healing
   building.js        build-grid placement (incl. ramp-rush continuation)

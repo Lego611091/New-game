@@ -8,6 +8,7 @@ import { rayTerrain } from './world/terrain.js';
 import { dropLoot } from './items.js';
 import { tracer, burst, explosion, damageNumber, muzzle, poof, shieldBreak } from './fx.js';
 import { sfx } from './audio.js';
+import { rayVehicles, damageVehicle, getVehicles } from './vehicles.js';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 const SPHERES = [[0.5, 0.36, 0], [1.15, 0.42, 0], [1.78, 0.27, 1]]; // [y, r, head]
@@ -40,6 +41,8 @@ export function castRay(o, d, max, skip) {
   if (s && s.t < t) { t = s.t; res = { t, obj: s.obj }; }
   const g = rayTerrain(o, d, t);
   if (g < t) { t = g; res = { t, ground: true }; }
+  const v = rayVehicles(o, d, t, skip?.vehicle);
+  if (v && v.t < t) { t = v.t; res = { t, vehicle: v.vehicle }; }
   const a = rayActors(o, d, t, skip);
   if (a) { t = a.t; res = { t, actor: a.actor, head: a.head }; }
   res.point = new THREE.Vector3().copy(o).addScaledVector(d, res.t);
@@ -199,6 +202,7 @@ function shootOnce(a, origin, aimDir, it, W) {
     const fall = hit.t < W.fall ? 1 : Math.max(0.5, 1 - ((hit.t - W.fall) / Math.max(1, W.range - W.fall)) * 0.6);
     if (hit.actor) damageActor(hit.actor, per * fall * (hit.head ? W.hs : 1), a, hit.head, 'gun');
     else if (hit.obj) hitObject(hit.obj, per * (W.structMul || 1), hit.point, a, false);
+    else if (hit.vehicle) { damageVehicle(hit.vehicle, per * Math.min(2, W.structMul || 1), a); burst(hit.point, 0xffd9a0, 4, 3, 2); }
     else if (hit.ground) burst(hit.point, 0x9b8b6b, 2, 2, 1);
   }
 }
@@ -212,6 +216,7 @@ export function swing(a, origin, aimDir, structuresOnly = false) {
   if (structuresOnly && hit.actor) return true;
   if (hit.t >= (a.isPlayer ? 4.2 : 3.4)) return true;
   if (hit.actor) damageActor(hit.actor, 20, a, false, 'melee');
+  else if (hit.vehicle) { damageVehicle(hit.vehicle, 25, a); burst(hit.point, 0xcccccc, 5, 3, 2); if (a.isPlayer) sfx.pickaxe(); }
   else if (hit.obj) hitObject(hit.obj, hit.obj.kind === 'piece' && hit.obj.owner ? 50 : 34, hit.point, a, true);
   return true;
 }
@@ -280,6 +285,10 @@ export function explode(p, owner, dmg, radius = 5) {
     else if (Math.hypot(o.x - p.x, o.z - p.z) < radius) hits.push(o);
   });
   for (const o of hits) o.kind === 'piece' ? damagePiece(o, 600) : damageProp(o, 600);
+  for (const v of getVehicles()) {
+    const d = v.pos.distanceTo(p);
+    if (d < radius + 2) damageVehicle(v, 600 * (1 - Math.max(0, d - 2) / radius * 0.7), owner);
+  }
   for (const a of G.actors) {
     if (!a.alive) continue;
     const d = a.chest(v2).distanceTo(p);

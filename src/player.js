@@ -11,6 +11,7 @@ import { rayTerrain } from './world/terrain.js';
 import { buildSpec, canBuild, build, BUILD_TYPES } from './building.js';
 import { jumpFromBus } from './bus.js';
 import { sfx } from './audio.js';
+import { vehicleNear, enterVehicle, exitVehicle, VEH } from './vehicles.js';
 import { nearMachine, nearPinata, buy, offerText, openPinata } from './world/vending.js';
 import { downedMateNear, reviveTick, heldCards, vanNear, rebootTick } from './squad.js';
 
@@ -99,6 +100,7 @@ function onKey(code) {
   if (code === 'Space' && p.state === 'ground' && !p.grounded && p.vel.y < -4 && p.pos.y - groundAt(p.pos.x, p.pos.z, p.pos.y) > 9) {
     p.state = 'glide'; p.vel.set(0, 0, 0); G.onToast('Glider deployed', 'loot'); return;
   }
+  if (p.vehicle) { if (code === 'KeyE') { exitVehicle(p); sfx.pickup(); } return; }
   if (p.state !== 'ground' || p.down) return;
   const slot = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5, KeyF: 0, Digit0: 0 }[code];
   if (slot !== undefined) { ctl.buildType = -1; select(p, slot); return; }
@@ -145,6 +147,7 @@ function findInteract(p) {
   const pin = nearPinata(p);
   if (pin) return { pinata: pin };
   if (!best) { const m = nearMachine(p); if (m) return { machine: m }; }
+  if (!best) { const v = vehicleNear(p); if (v) return { vehicle: v }; }
   return best;
 }
 
@@ -155,6 +158,7 @@ function interact(p) {
   if (t.chest) { openChest(t.chest, p); sfx.chest(); return; }
   if (t.pinata) { openPinata(t.pinata); sfx.chest(); return; }
   if (t.machine) { if (buy(t.machine, p)) { sfx.chest(); G.onToast('Purchased!', 'loot'); } return; }
+  if (t.vehicle) { if (enterVehicle(p, t.vehicle)) { ctl.buildType = -1; ctl.ghost.hide(); sfx.pickup(); } return; }
   const l = t.loot, it = l.item;
   if (it.kind === 'gun' && !p.slots.includes(null)) {
     const i = p.sel > 0 ? p.sel - 1 : 0;
@@ -175,13 +179,35 @@ function interact(p) {
 
 const camDir = new THREE.Vector3(), origin = new THREE.Vector3(), aim = new THREE.Vector3();
 
+// At the wheel: W/S throttle and reverse, A/D steer, Space handbrake, E out.
+let mouseIdle = 0;
+function driveVehicle(p, dt) {
+  const v = p.vehicle;
+  const inp = v.input;
+  inp.t = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+  inp.s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  inp.hb = keys.has('Space');
+  p.ads = false; p.heal = null; p.reloadT = 0; p.emoteT = 0;
+  ctl.buildType = -1; ctl.ghost.hide(); ctl.aimObj = null;
+  // Leave the mouse alone for a moment and the camera swings back behind.
+  if (mouseIdle > 0.9 && Math.abs(v.speed) > 3) {
+    let d = (v.speed < 0 ? v.yaw + Math.PI : v.yaw) - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    p.yaw += d * Math.min(1, dt * 2.2);
+    p.pitch += (-0.12 - p.pitch) * Math.min(1, dt * 1.5);
+  }
+  ctl.prompt = null;
+  ctl.promptRarity = null;
+}
+
 export function updatePlayer(dt, camera) {
   const p = G.player;
   const adsSens = p.ads ? (p.item && WEAPONS[p.item.w]?.scope ? 0.3 : 0.65) : 1;
   p.yaw -= mouse.dx * ctl.sens * adsSens;
   p.pitch = Math.max(-1.35, Math.min(1.35, p.pitch - mouse.dy * ctl.sens * adsSens));
+  mouseIdle = mouse.dx || mouse.dy ? 0 : mouseIdle + dt;
   mouse.dx = mouse.dy = 0;
   if (p.state === 'dead' || p.state === 'bus') return;
+  if (p.vehicle) { driveVehicle(p, dt); return; }
 
   let mx = 0, mz = 0;
   if (keys.has('KeyW')) mz -= 1;
@@ -267,8 +293,9 @@ export function updatePlayer(dt, camera) {
     ctl.prompt = o.text + (o.can ? '' : ' (not enough)');
     ctl.promptRarity = { kind: 'gun', rarity: o.rarity };
   } else {
-    ctl.prompt = t ? (t.pinata ? 'Smash piñata' : t.chest ? (t.chest.ammo ? 'Open ammo box' : 'Open chest') : (t.loot.item.kind === 'gun' && !p.slots.includes(null) ? 'Swap for ' : 'Pick up ') + itemName(t.loot.item)) : null;
+    ctl.prompt = t ? (t.vehicle ? `Drive ${VEH[t.vehicle.type].name}` : t.pinata ? 'Smash piñata' : t.chest ? (t.chest.ammo ? 'Open ammo box' : 'Open chest') : (t.loot.item.kind === 'gun' && !p.slots.includes(null) ? 'Swap for ' : 'Pick up ') + itemName(t.loot.item)) : null;
     ctl.promptRarity = t && t.loot ? t.loot.item : null;
+    if (t && t.vehicle) ctl.promptRarity = null;
   }
   if (!ctl.prompt && ctl.aimObj && canEdit(p, ctl.aimObj)) ctl.prompt = ctl.aimObj.type === 'ramp' ? 'T  Turn ramp' : 'T  Edit wall';
 }
@@ -294,9 +321,11 @@ export function updateCamera(camera, dt) {
   camera.fov += (fov - camera.fov) * Math.min(1, dt * 14);
   camera.updateProjectionMatrix();
   const spec = target !== p;
-  const back = air ? 7 : spec ? 3.4 : p.ads ? 1.55 : 2.55, right = air ? 0 : p.ads ? 0.62 : 0.78, upOff = air ? 2 : 0.18;
+  const car = target.vehicle;
+  const back = car ? (car.type === 'boat' ? 7.5 : 7.8) : air ? 7 : spec ? 3.4 : p.ads ? 1.55 : 2.55, right = air || car ? 0 : p.ads ? 0.62 : 0.78, upOff = car ? 1.6 : air ? 2 : 0.18;
   camDist += (back - camDist) * Math.min(1, dt * 10);
-  pivot.set(target.pos.x, target.pos.y + PLAYER.eye + 0.05, target.pos.z);
+  if (car) pivot.set(car.pos.x, car.pos.y + 2.2, car.pos.z);
+  else pivot.set(target.pos.x, target.pos.y + PLAYER.eye + 0.05, target.pos.z);
   if (spec) {
     // Ease toward the spectated player's facing so cuts aren't jarring.
     let d = target.yaw - specYaw; d = Math.atan2(Math.sin(d), Math.cos(d));

@@ -10,6 +10,7 @@ import { STORM, QUICK_SCALE, BUS_TIME } from './config.js';
 import { LOOKS as LOOKS_N, nearby as nearbyT } from './world/structures.js';
 import { lodProps, initStructures, flushStructures, updateBuilds, clearWorld, makeGhost, onBreak, pieceCenter } from './world/structures.js';
 import { generateWorld, spawnLoot } from './world/mapgen.js';
+import { height as heightT } from './world/terrain.js';
 import { Actor } from './entities/actor.js';
 import { initCharacters, assignLook, drawCharacters } from './entities/characters.js';
 import { initLoot, clearLoot, updateLoot, resetChestColors, rollGun, ammoFor, getChests } from './items.js';
@@ -19,7 +20,8 @@ import { initAudio, sfx } from './audio.js';
 import { initStorm, resetStorm, updateStorm, updateDrops, clearDrops, inStorm } from './storm.js';
 import { initBus, resetBus, updateBus, hideBus } from './bus.js';
 import { initBot, updateBot } from './bots.js';
-import { updateRockets } from './combat.js';
+import { updateRockets, damageActor, explode, castRay } from './combat.js';
+import { initVehicles, resetVehicles, updateVehicles, drawVehicles, getVehicles } from './vehicles.js';
 import { updateThrowables, clearThrowables } from './throwables.js';
 import { initGrass, updateGrass, resetGrass, setGrassRange } from './world/grass.js';
 import { initLeaves, updateLeaves, setLeaves } from './world/leaves.js';
@@ -96,6 +98,9 @@ function boot() {
   initStorm(scene);
   initSquad(scene);
   initBus(scene);
+  initVehicles(scene);
+  G.damage = damageActor;
+  G.explode = explode;
   initFx(scene, camera, $('dmgnums'));
   initInput(canvas);
   ctl.ghost = makeGhost(scene);
@@ -149,6 +154,7 @@ function startMatch(quick) {
   clearLoot();
   resetChestColors();
   spawnLoot(world);
+  resetVehicles();
   clearDrops();
   clearFx();
   for (const r of G.rockets) scene.remove(r.mesh);
@@ -318,6 +324,7 @@ function frame(now) {
   if ((G.phase === 'play' && !paused) || G.phase === 'spectate') step(dt);
   updateSpectate();
   updateCamera(camera, dt);
+  drawVehicles();
   drawCharacters(actors, camera.position, now / 1000, camera);
   updateLoot(now / 1000, camera.position);
   updateFx(G.phase === 'play' && !paused ? dt : 0);
@@ -356,6 +363,7 @@ export function step(dt) {
   updateBus(dt);
   updatePlayer(dt, camera);
   for (let i = 1; i < actors.length; i++) updateBot(actors[i], dt);
+  updateVehicles(dt);
   // Anyone still aboard when the blimp leaves is dropped.
   if (G.bus.done) for (const a of actors) if (a.state === 'bus') { a.state = 'sky'; a.pos.copy(G.bus.to); a.pos.y -= 10; }
   updateBuilds(dt);
@@ -391,4 +399,4 @@ setLobbyReady();
 requestAnimationFrame(frame);
 
 // Test hooks for automated checks.
-window.__stormfall = { G, step, startMatch, rollGun, ammoFor, ctl, camera, renderer, nearby: (x, z, r, f) => nearbyT(x, z, r, f) };
+window.__stormfall = { G, step, castRay, vehicles: getVehicles, H: (x, z) => heightT(x, z), startMatch, rollGun, ammoFor, ctl, camera, renderer, nearby: (x, z, r, f) => nearbyT(x, z, r, f) };

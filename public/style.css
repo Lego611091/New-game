@@ -199,3 +199,12 @@ body.inLobby #view { cursor: var(--cur-grab); }
 #lobby, #lobby *, #end, #end *, #spec, #spec *, #paused { cursor: var(--cur); }
 #lobby button, #lobby .mode, #lobby .outfit, #lobby .skins button, #lobby .tab, #end button, #spec button, #paused { cursor: var(--cur-hand); }
 #lobby button:disabled { cursor: var(--cur); }
+#veh { position: absolute; left: 18px; bottom: 96px; min-width: 170px; padding: 8px 16px 10px; border-radius: 10px; background: var(--panel); text-align: center; font: 15px "Lilita One", sans-serif; }
+#veh[hidden] { display: none; }
+#veh b { font-size: 34px; line-height: 1; }
+#veh small { margin-left: 6px; opacity: .8; }
+#veh .vbar { height: 7px; margin: 6px 0 4px; border-radius: 4px; background: rgba(0,0,0,.45); overflow: hidden; }
+#veh .vbar div { height: 100%; background: linear-gradient(90deg, #6ee06e, #b8f56a); }
+#veh span { display: block; font-size: 13px; opacity: .85; }
+#veh .k { margin-top: 4px; font: 12px Nunito, sans-serif; font-weight: 800; }
+#veh kbd { background: #fff; color: var(--ink); border-radius: 4px; padding: 0 5px; margin: 0 3px 0 6px; }

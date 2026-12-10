@@ -357,7 +357,7 @@ function tryLoot(b, l) {
 
 export function updateBot(b, dt) {
   const ai = b.ai;
-  if (b.state === 'dead' || b.frozen) return;
+  if (b.state === 'dead' || b.frozen || b.vehicle) return;
   if (b.state === 'bus') {
     const f = G.bus.t / G.bus.time;
     if (b.mate) {

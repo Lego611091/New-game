@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CELL, LEVEL_H, PIECE_T, MATS } from '../config.js';
 import { height } from './terrain.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const W = CELL, H = LEVEL_H, T = PIECE_T;
 const RAMP_LEN = Math.hypot(W, H), RAMP_ANG = Math.atan2(H, W);
@@ -197,6 +198,35 @@ export const LOOKS = Object.keys(LOOK_TEX);
 export const LOOK = Object.fromEntries(LOOKS.map((k, i) => [k, i]));
 
 // ---------- instanced pools ----------
+// An old parked sedan (scenery you can harvest for metal), long axis along x.
+function sedanGeo() {
+  const parts = [];
+  const add = (geo, hex) => {
+    const g = geo.toNonIndexed(), n = g.attributes.position.count, c = new THREE.Color(hex), a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv');
+    parts.push(g);
+  };
+  const box = (w, h, d, x, y, z, hex) => add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex);
+  const glass = 0x2a3846, dark = 0x232427;
+  box(4.2, 0.62, 1.86, 0, 0.72, 0, 0xffffff);          // body
+  box(2.1, 0.12, 1.62, -0.15, 1.62, 0, 0xffffff);      // roof
+  box(2.3, 0.5, 1.7, -0.15, 1.3, 0, glass);            // glass band
+  box(0.1, 0.5, 1.72, 0.82, 1.3, 0, 0xffffff);         // pillars
+  box(0.1, 0.5, 1.72, -1.12, 1.3, 0, 0xffffff);
+  box(0.24, 0.22, 2.0, 2.1, 0.55, 0, dark);            // bumpers
+  box(0.24, 0.22, 2.0, -2.1, 0.55, 0, dark);
+  box(0.05, 0.14, 0.34, 2.11, 0.86, 0.6, 0xfff1b0);    // lights
+  box(0.05, 0.14, 0.34, 2.11, 0.86, -0.6, 0xfff1b0);
+  box(0.05, 0.14, 0.3, -2.11, 0.86, 0.62, 0xd83a2e);
+  box(0.05, 0.14, 0.3, -2.11, 0.86, -0.62, 0xd83a2e);
+  for (const x of [-1.35, 1.35]) for (const z of [-0.84, 0.84]) {
+    add(new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12).rotateX(Math.PI / 2).translate(x, 0.38, z), 0x1c1d1f);
+    add(new THREE.CylinderGeometry(0.18, 0.18, 0.32, 8).rotateX(Math.PI / 2).translate(x, 0.38, z), 0xaab0b6);
+  }
+  return mergeGeometries(parts);
+}
+
 class Pool {
   constructor(scene, geo, mat, cap, shadows = true) {
     this.mesh = new THREE.InstancedMesh(geo, mat, cap);
@@ -317,15 +347,13 @@ export function initStructures(scene) {
     deadTrunk: new ChunkPool(scene, trunkGeo, flat(0x4d4136), 300),
     cactus: new ChunkPool(scene, new THREE.CylinderGeometry(0.32, 0.36, 1, 8).translate(0, 0.5, 0), flat(0x3f8f4a), 900),
     rock: new ChunkPool(scene, rockGeo, flat(0x9a9a92), 400),
-    car: new Pool(scene, carGeo, flat(0xffffff), 400),
+    car: new Pool(scene, sedanGeo(), new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true }), 400),
     vend: new Pool(scene, carGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), 60),
     vendPanel: new Pool(scene, carGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 60, false),
     pinBody: new Pool(scene, new THREE.CylinderGeometry(0.5, 0.5, 1, 12), flat(0xffffff), 40),
     pinCone: new Pool(scene, new THREE.ConeGeometry(0.5, 1, 10), flat(0xffffff), 300),
-    carTop: new Pool(scene, carGeo, flat(0xffffff), 400),
   };
   for (const k of ['car', 'vend', 'vendPanel', 'pinBody', 'pinCone']) propPools[k].color(0, tmpCol.set(1, 1, 1));
-  propPools.carTop.color(0, tmpCol.set(1, 1, 1));
 }
 
 // Several soft blobs merged into one billowing crown, darker underneath.
@@ -697,13 +725,11 @@ export function addProp(kind, x, z, s, opt = {}) {
   } else if (kind === 'car') {
     pr.r = 1.5; pr.h = 1.6; pr.maxHp = pr.hp = 400; pr.mat = 2;
     const yaw = opt.yaw || 0;
-    const bi = propPools.car.alloc(), ti = propPools.carTop.alloc();
+    const bi = propPools.car.alloc();
     tmpObj.rotation.set(0, yaw, 0);
-    tmpObj.position.set(x, y + 0.65, z); tmpObj.scale.set(4.2, 0.9, 1.9); tmpObj.updateMatrix();
+    tmpObj.position.set(x, y, z); tmpObj.scale.set(1, 1, 1); tmpObj.updateMatrix();
     propPools.car.set(bi, tmpObj.matrix); propPools.car.color(bi, tmpCol.set(opt.color || 0xcc3333));
-    tmpObj.position.set(x, y + 1.35, z); tmpObj.scale.set(2.2, 0.6, 1.7); tmpObj.updateMatrix();
-    propPools.carTop.set(ti, tmpObj.matrix); propPools.carTop.color(ti, tmpCol.set(0x2b3440));
-    pr.insts.push(['car', bi], ['carTop', ti]);
+    pr.insts.push(['car', bi]);
   }
   const c0x = cellOf(x - pr.r), c1x = cellOf(x + pr.r), c0z = cellOf(z - pr.r), c1z = cellOf(z + pr.r);
   for (let i = c0x; i <= c1x; i++) for (let j = c0z; j <= c1z; j++) { addToCell(i, j, pr); pr.cells.push(ck(i, j)); }

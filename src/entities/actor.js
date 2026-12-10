@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PLAYER, MAT_CAP, WATER_Y } from '../config.js';
 import { height, onIce } from '../world/terrain.js';
 import { supportAt, ceilingAt, collideCylinder } from '../world/structures.js';
+import { pushOutOfVehicles } from '../vehicles.js';
 
 const OUTFITS = [0xe94f37, 0x3f88c5, 0xf6ae2d, 0x44bba4, 0x8e5cd9, 0xff7eb6, 0x2e4057, 0xd0e562, 0xf26419, 0x86bbd8, 0x33658a, 0xa4243b];
 const NAMES = 'Ash Birch Cobalt Dune Ember Fable Gale Hazel Indigo Juniper Kestrel Lark Moss Nova Onyx Pike Quill Rook Sable Tansy Umber Vale Wren Yarrow Zephyr'.split(' ');
@@ -40,6 +41,7 @@ export class Actor {
     this.ads = false;
     this.emoteT = 0;
     this.down = false; this.reviveT = 0;
+    this.vehicle = null; this.seat = 0;
   }
 
   get alive() { return this.state !== 'dead' && this.state !== 'bus'; }
@@ -96,6 +98,7 @@ export function moveActor(a, wishX, wishZ, jump, dt) {
     if (s > STEEP && a.grounded) { const k = Math.min(9, (s - STEEP) * 10) * dt / Math.hypot(gx, gz); a.pos.x -= gx * k; a.pos.z -= gz * k; }
   }
   collideCylinder(a.pos, P.radius, a.pos.y + 0.3, a.pos.y + P.height);
+  pushOutOfVehicles(a, P.radius);
   const fallFrom = a.vel.y;
   a.pos.y += a.vel.y * dt;
   // Head against a floor above.

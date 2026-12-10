@@ -10,6 +10,7 @@ import { inStorm } from '../storm.js';
 import { itemRarity } from '../items.js';
 import { BUILD_TYPES } from '../building.js';
 import { groundAt } from '../entities/actor.js';
+import { vehicleMarks } from '../vehicles.js';
 
 const $ = (id) => document.getElementById(id);
 let el, islandImg, mini, big;
@@ -20,7 +21,7 @@ export function initHud() {
     hud: $('hud'), alive: $('alive'), kills: $('kills'), storm: $('stormtxt'), feed: $('feed'), toasts: $('toasts'),
     prompt: $('prompt'), progress: $('progress'), hotbar: $('hotbar'), ammo: $('ammo'), mats: $('mats'),
     hp: document.querySelector('.bar.hp'), sh: document.querySelector('.bar.sh'), cross: $('cross'), hitm: $('hitm'),
-    vignette: $('vignette'), hurt: $('hurt'), scope: $('scope'), hint: $('hint'), map: $('map'),
+    vignette: $('vignette'), hurt: $('hurt'), scope: $('scope'), hint: $('hint'), map: $('map'), veh: $('veh'),
   };
   mini = $('mini').getContext('2d');
   big = $('bigmap').getContext('2d');
@@ -112,7 +113,19 @@ export function updateHud(dt) {
   cs[2].style.left = -spread - 8 + 'px'; cs[3].style.left = spread + 'px';
   const scoped = p.ads && it && WEAPONS[it.w]?.scope;
   el.scope.classList.toggle('on', !!scoped);
-  el.cross.style.display = building || scoped || p.state !== 'ground' ? 'none' : '';
+  el.cross.style.display = building || scoped || p.state !== 'ground' || p.vehicle ? 'none' : '';
+  // At the wheel: speed and the vehicle's health.
+  const v = p.vehicle;
+  el.veh.hidden = !v;
+  if (v) {
+    const kmh = Math.round(Math.abs(v.speed) * 3.6);
+    const land = v.type === 'boat' && !v.afloat;
+    if (kmh !== el.veh._k || v.hp !== el.veh._h || land !== el.veh._l) {
+      el.veh._k = kmh; el.veh._h = v.hp; el.veh._l = land;
+      el.veh.innerHTML = `<b>${kmh}</b><small>km/h</small><div class="vbar"><div style="width:${(v.hp / v.T.hp) * 100}%"></div></div>` +
+        `<span>${v.T.name}${land ? ' · slow on land' : ''}</span><span class="k"><kbd>E</kbd> exit <kbd>Space</kbd> brake</span>`;
+    }
+  }
   // Prompt and progress.
   const pr = ctl.prompt || '';
   el.prompt.innerHTML = !pr ? ''
@@ -234,6 +247,7 @@ function drawMini() {
   stormOverlay(g, sx, sz, k, W);
   if (!G.bus.done) busLine(g, sx, sz);
   for (const d of G.drops) dot(g, sx(d.x), sz(d.z), 4, '#3f9fdc');
+  vehicleMarks(g, sx, sz, 1);
   squadMarks(g, sx, sz, 1);
   arrow(g, W / 2, W / 2, p.yaw, 7);
 }
@@ -254,6 +268,7 @@ function drawBig() {
   for (const d of G.drops) dot(g, sx(d.x), sz(d.z), 6, '#3f9fdc');
   const p = G.player;
   const px = p.state === 'bus' ? G.bus.pos.x : p.pos.x, pz = p.state === 'bus' ? G.bus.pos.z : p.pos.z;
+  vehicleMarks(g, sx, sz, 1.2);
   squadMarks(g, sx, sz, 1.5);
   arrow(g, sx(px), sz(pz), p.yaw, 11);
 }
