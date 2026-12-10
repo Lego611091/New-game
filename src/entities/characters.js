@@ -2,7 +2,7 @@
 // small joint hierarchy. Each body part is one InstancedMesh shared by every
 // character, so 100 players cost a few dozen draw calls.
 import * as THREE from 'three';
-import { RARITY } from '../config.js';
+import { RARITY, WEAPONS } from '../config.js';
 import { OUTFITS, SKIN_TONES, outfitById } from './outfits.js';
 
 const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
@@ -38,8 +38,13 @@ function partDefs() {
     thigh: { geo: capsule(0.083, 0.3), slot: 'pants', pair: true },
     shin: { geo: capsule(0.062, 0.31), slot: 'pants', pair: true },
     foot: { geo: box(), slot: 'shoes', scale: [0.1, 0.075, 0.25], pair: true },
-    pack: { geo: new THREE.BoxGeometry(0.3, 0.38, 0.14), slot: 'pack' },
-    gun: { geo: box(), slot: 'gun', scale: [0.07, 0.1, 0.72] },
+    pack: { geo: packGeo(), slot: 'pack' },
+    gun: { geo: box(), slot: 'gun' },
+    gunBarrel: { geo: new THREE.CylinderGeometry(0.5, 0.5, 1, 10).rotateX(Math.PI / 2), slot: 'steel' },
+    gunStock: { geo: box(), slot: 'gunDark' },
+    gunWood: { geo: box(), slot: 'wood' },
+    gunMag: { geo: box(), slot: 'gunDark' },
+    gunScope: { geo: new THREE.CylinderGeometry(0.5, 0.5, 1, 10).rotateX(Math.PI / 2), slot: 'gunDark' },
     gunGrip: { geo: box(), slot: 'gunDark', scale: [0.05, 0.14, 0.07] },
     pickHandle: { geo: new THREE.CylinderGeometry(0.018, 0.022, 0.8, 8), slot: 'wood' },
     pickHead: { geo: new THREE.ConeGeometry(0.035, 0.5, 8).rotateZ(Math.PI / 2), slot: 'steel' },
@@ -60,6 +65,18 @@ const rz = (a) => R.makeRotationZ(a);
 // Joint frames reused every frame.
 const F = {};
 for (const k of ['root', 'pelvis', 'chest', 'neck', 'head', 'shL', 'shR', 'uaL', 'uaR', 'elL', 'elR', 'haL', 'haR', 'hipL', 'hipR', 'thL', 'thR', 'knL', 'knR', 'anL', 'anR', 'aim', 'tmp']) F[k] = new THREE.Matrix4();
+
+// Rounded backpack body.
+function packGeo() {
+  const w = 0.28, h = 0.36, r = 0.07, sh = new THREE.Shape();
+  sh.moveTo(-w / 2 + r, -h / 2); sh.lineTo(w / 2 - r, -h / 2); sh.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+  sh.lineTo(w / 2, h / 2 - r * 1.6); sh.quadraticCurveTo(w / 2, h / 2, w / 2 - r * 1.6, h / 2);
+  sh.lineTo(-w / 2 + r * 1.6, h / 2); sh.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r * 1.6);
+  sh.lineTo(-w / 2, -h / 2 + r); sh.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 3, curveSegments: 6 });
+  g.translate(0, 0, -0.04);
+  return g;
+}
 
 // A delta-wing glider: swept wing with a slight droop and a centre keel.
 function gliderGeo() {
@@ -193,21 +210,48 @@ export class CharacterRenderer {
     if (a.state === 'ground' && it && it.kind === 'gun') {
       if (it.rarity !== a._gunR) { this.pools.gun.setColorAt(slot, col.set(RARITY[it.rarity].color).multiplyScalar(0.8)); this.pools.gun.instanceColor.needsUpdate = true; a._gunR = it.rarity; }
       F.aim.copy(F.chest).multiply(tr(0.12, 0.3, -0.05)).multiply(rx(p.aimPitch));
-      this.put('gun', slot, F.aim, 0, 0.02, -0.33);
-      this.put('gunGrip', slot, F.aim, 0, -0.07, -0.1);
+      drawGun(this, slot, WEAPONS[it.w].kind, F.aim);
       this.hidePart('pickHandle', slot); this.hidePart('pickHead', slot);
     } else if (a.state === 'ground' && (!it || a.sel === 0) && !a.emoteT) {
       // Gripped near the end, hanging down past the hand; head at the bottom.
       F.tmp.copy(F.haR).multiply(tr(0, -0.05, 0)).multiply(rx(0.35));
       this.put('pickHandle', slot, F.tmp, 0, -0.3, 0);
       this.put('pickHead', slot, F.tmp, 0, -0.68, 0, 0, rx(-0.35));
-      this.hidePart('gun', slot); this.hidePart('gunGrip', slot);
+      for (const k of GUN_PARTS) this.hidePart(k, slot);
     } else {
-      for (const k of ['gun', 'gunGrip', 'pickHandle', 'pickHead']) this.hidePart(k, slot);
+      for (const k of [...GUN_PARTS, 'pickHandle', 'pickHead']) this.hidePart(k, slot);
     }
     if (a.state === 'glide') this.put('glider', slot, F.root, 0, 2.75, 0);
     else this.hidePart('glider', slot);
   }
+}
+
+// Gun silhouettes by weapon class: [part, x, y, z, sx, sy, sz]. Forward is -z.
+const GUN_PARTS = ['gun', 'gunGrip', 'gunBarrel', 'gunStock', 'gunWood', 'gunMag', 'gunScope'];
+const GUNS = {
+  ar: [['gun', 0, 0.02, -0.26, 0.075, 0.11, 0.5], ['gunBarrel', 0, 0.04, -0.62, 0.03, 0.03, 0.3], ['gunStock', 0, 0.0, 0.07, 0.055, 0.1, 0.24],
+    ['gunMag', 0, -0.1, -0.3, 0.045, 0.17, 0.07], ['gunGrip', 0, -0.07, -0.1, 0.05, 0.14, 0.07], ['gunScope', 0, 0.1, -0.28, 0.04, 0.04, 0.16]],
+  smg: [['gun', 0, 0.02, -0.2, 0.065, 0.1, 0.34], ['gunBarrel', 0, 0.035, -0.43, 0.028, 0.028, 0.14], ['gunStock', 0, 0.01, 0.04, 0.03, 0.06, 0.16],
+    ['gunMag', 0, -0.12, -0.18, 0.04, 0.2, 0.05], ['gunGrip', 0, -0.07, -0.08, 0.05, 0.13, 0.07]],
+  sg: [['gun', 0, 0.02, -0.22, 0.075, 0.1, 0.36], ['gunBarrel', 0, 0.045, -0.6, 0.045, 0.045, 0.48], ['gunStock', 0, -0.02, -0.55, 0.065, 0.065, 0.2],
+    ['gunWood', 0, -0.01, 0.1, 0.055, 0.12, 0.28], ['gunGrip', 0, -0.07, -0.08, 0.05, 0.13, 0.07]],
+  pi: [['gun', 0, 0.03, -0.14, 0.055, 0.09, 0.26], ['gunBarrel', 0, 0.045, -0.3, 0.03, 0.03, 0.08], ['gunGrip', 0, -0.06, -0.04, 0.05, 0.15, 0.08]],
+  sn: [['gun', 0, 0.02, -0.3, 0.065, 0.1, 0.55], ['gunBarrel', 0, 0.035, -0.8, 0.03, 0.03, 0.46], ['gunScope', 0, 0.11, -0.28, 0.06, 0.06, 0.3],
+    ['gunWood', 0, -0.01, 0.12, 0.055, 0.13, 0.32], ['gunMag', 0, -0.08, -0.3, 0.04, 0.08, 0.08], ['gunGrip', 0, -0.07, -0.1, 0.05, 0.13, 0.07]],
+  rl: [['gun', 0, 0.06, -0.25, 0.17, 0.17, 1.15], ['gunScope', 0.11, 0.12, -0.3, 0.05, 0.05, 0.18], ['gunGrip', 0, -0.08, -0.1, 0.05, 0.15, 0.07],
+    ['gunStock', 0, -0.05, -0.45, 0.05, 0.12, 0.06]],
+};
+const GS = new THREE.Matrix4();
+const used = new Set();
+function drawGun(r, slot, kind, frame) {
+  used.clear();
+  for (const [k, x, y, z, sx, sy, sz] of GUNS[kind] || GUNS.ar) {
+    // Two pieces of the same part on one gun: the second goes in the spare slot of a paired pool, so only use each part once.
+    if (used.has(k)) continue;
+    used.add(k);
+    r.put(k, slot, frame, x, y, z, 0, GS.makeScale(sx, sy, sz));
+  }
+  for (const k of GUN_PARTS) if (!used.has(k)) r.hidePart(k, slot);
 }
 
 // ---------- animation ----------

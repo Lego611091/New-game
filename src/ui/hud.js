@@ -51,6 +51,8 @@ const KIND_ICON = {
   pick: '<path d="M8 6c8-4 18-4 26 2l-2 2c-5-3-10-4-15-3L10 24H6l9-16c-2 0-4 0-5 1z"/>',
   cons: '<rect x="10" y="4" width="18" height="20" rx="4"/><path d="M17 8h4v5h5v4h-5v5h-4v-5h-5v-4h5z" fill="#fff"/>',
 };
+KIND_ICON.grenade = '<circle cx="20" cy="15" r="9"/><rect x="16" y="2" width="8" height="5" rx="1"/>';
+KIND_ICON.campfire = '<path d="M20 3c4 6 8 8 6 15a6 6 0 0 1-12 0c-1-5 3-7 6-15z" fill="#ffb347"/><rect x="8" y="20" width="24" height="4" rx="2"/>';
 const icon = (k, c = '#fff') => `<svg viewBox="0 0 40 26" fill="${c}">${KIND_ICON[k]}</svg>`;
 
 let lastHot = '';
@@ -80,6 +82,7 @@ export function updateHud(dt) {
         const r = itemRarity(it);
         bg = `linear-gradient(160deg, ${RARITY[r].color}, ${shade(RARITY[r].color)})`;
         if (it.kind === 'gun') inner = icon(WEAPONS[it.w].kind) + `<span>${WEAPONS[it.w].name.replace('Assault Rifle', 'AR')}</span>`;
+        else if (CONSUMABLES[it.c].throw) inner = icon(CONSUMABLES[it.c].throw) + `<span>${CONSUMABLES[it.c].name}</span><span class="q">${it.n}</span>`;
         else inner = icon('cons') + `<span>${CONSUMABLES[it.c].name}</span><span class="q">${it.n}</span>`;
       }
       cells.push(`<div class="slot${p.sel === i + 1 ? ' sel' : ''}" style="background:${bg}"><span class="n">${i + 1}</span>${inner}</div>`);

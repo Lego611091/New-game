@@ -23,10 +23,37 @@ export function initFx(sc, cam, layer) {
   partPos = new Float32Array(PN * 3); partCol = new Float32Array(PN * 3);
   partGeo.setAttribute('position', new THREE.BufferAttribute(partPos, 3).setUsage(THREE.DynamicDrawUsage));
   partGeo.setAttribute('color', new THREE.BufferAttribute(partCol, 3).setUsage(THREE.DynamicDrawUsage));
-  const pts = new THREE.Points(partGeo, new THREE.PointsMaterial({ size: 0.22, vertexColors: true, sizeAttenuation: true }));
+  const pts = new THREE.Points(partGeo, new THREE.PointsMaterial({ size: 0.3, vertexColors: true, sizeAttenuation: true, map: softDot(), transparent: true, alphaTest: 0.05, depthWrite: false }));
   pts.frustumCulled = false;
   scene.add(pts);
   for (let i = 0; i < PN; i++) { parts.push({ life: 0, v: new THREE.Vector3(), c: new THREE.Color() }); partPos[i * 3 + 1] = -999; }
+}
+
+function softDot() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+let dotTex = null;
+const flashes = [];
+// A brief star of light at a gun's barrel.
+export function muzzle(p, big = false) {
+  if (!dotTex) dotTex = softDot();
+  let f = flashes.find((x) => x.t <= 0);
+  if (!f) {
+    if (flashes.length >= 24) return;
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: 0xffc860, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    scene.add(m);
+    f = { m, t: 0 };
+    flashes.push(f);
+  }
+  f.t = 0.06; f.m.visible = true;
+  f.m.position.copy(p);
+  const s = (big ? 1.3 : 0.42) * (0.8 + Math.random() * 0.4);
+  f.m.scale.set(s, s, s);
+  f.m.material.rotation = Math.random() * 6.28;
 }
 
 const tmpC = new THREE.Color();
@@ -47,12 +74,14 @@ export function burst(p, color, n = 8, speed = 4, up = 2) {
 }
 
 export function explosion(p, r = 5) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.9, depthWrite: false }));
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
   m.position.copy(p);
   scene.add(m);
   booms.push({ m, t: 0, r });
+  burst(p, 0xffd27a, 20, 10, 6);
   burst(p, 0xff7b29, 40, 14, 8);
-  burst(p, 0x444444, 30, 8, 6);
+  burst(p, 0x555555, 40, 6, 7);
+  for (let k = 0; k < 3; k++) muzzle(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random(), (Math.random() - 0.5) * 2)), true);
 }
 
 export function damageNumber(p, n, head, shield) {
@@ -65,6 +94,7 @@ export function damageNumber(p, n, head, shield) {
 
 const v = new THREE.Vector3();
 export function updateFx(dt) {
+  for (const f of flashes) { if (f.t > 0) { f.t -= dt; if (f.t <= 0) f.m.visible = false; } }
   for (let i = 0; i < TR; i++) {
     const t = tracers[i];
     const f = t.life > 0 ? t.life / t.max : 0;

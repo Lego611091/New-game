@@ -247,6 +247,20 @@ export function terrainColorAt(x, z) {
   return '#' + mc.getHexString();
 }
 
+// Grass colour at a point, or false where grass shouldn't grow (water,
+// roads, lots, sand, rock, snow).
+export function grassAt(x, z, out) {
+  const h = height(x, z);
+  if (h < WATER_Y + 0.35) return false;
+  const fx = clamp(Math.round((x + HALF) / STEP), 0, SEG), fz = clamp(Math.round((z + HALF) / STEP), 0, SEG);
+  if (ROAD[fz * N + fx] < 5) return false;
+  const e = 1.5;
+  const ny = 1 / Math.hypot(1, (height(x + e, z) - height(x - e, z)) / (2 * e), (height(x, z + e) - height(x, z - e)) / (2 * e));
+  if (ny < 0.8) return false;
+  groundColor(x, z, h, ny, out);
+  return out.g > out.r * 1.12 && out.g > out.b * 1.25 ? h : false;
+}
+
 // Places where a road crosses water: [{ x, z, ax, az }] along each crossing.
 export function roadWaterPoints() {
   const out = [];

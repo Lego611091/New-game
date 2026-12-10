@@ -1,6 +1,6 @@
 // Offline opponents: drop, loot, rotate with the storm, fight, wall off.
 import * as THREE from 'three';
-import { WEAPONS, ISLAND_R } from './config.js';
+import { WEAPONS, ISLAND_R, CONSUMABLES } from './config.js';
 import { G } from './state.js';
 import { rand, weighted } from './rng.js';
 import { POIS } from './world/pois.js';
@@ -11,6 +11,7 @@ import { fire, swing, select, startReload, finishReload, startHeal, tickHeal, ca
 import { lootNear, removeLoot, giveItem, getChests, openChest, dropLoot } from './items.js';
 import { rayStructures } from './world/structures.js';
 import { buildSpec, build } from './building.js';
+import { isThrowable, useThrowable, lobDir } from './throwables.js';
 
 const TIER_W = { S: 3.5, A: 3, B: 2.4, C: 2 };
 const eye = new THREE.Vector3(), tgt = new THREE.Vector3(), d = new THREE.Vector3();
@@ -81,6 +82,14 @@ function think(b) {
     }
     if (best) { ai.enemy = best; ai.seen = G.time; ai.acquired = G.time; }
   }
+  // Lob a grenade now and then at someone mid-range, or light a campfire when hurt and alone.
+  const gi = b.slots.findIndex((x) => isThrowable(x) && CONSUMABLES[x.c].throw === 'grenade');
+  if (ai.enemy && gi >= 0 && b.fireCd <= 0 && Math.random() < 0.06) {
+    const dd = ai.enemy.pos.distanceTo(b.pos);
+    if (dd > 7 && dd < 22) { b.sel = gi + 1; b.swapCd = 0; useThrowable(b, eye, lobDir(b.pos, ai.enemy.pos, d)); }
+  }
+  const fi = b.slots.findIndex((x) => isThrowable(x) && CONSUMABLES[x.c].throw === 'campfire');
+  if (!ai.enemy && fi >= 0 && b.hp < 60 && b.fireCd <= 0) { b.sel = fi + 1; b.swapCd = 0; useThrowable(b, eye, d); }
   // Weapon choice.
   if (ai.enemy) {
     const w = bestWeaponFor(b, ai.enemy.pos.distanceTo(b.pos));

@@ -14,6 +14,8 @@ import { initStorm, resetStorm, updateStorm, updateDrops, clearDrops } from './s
 import { initBus, resetBus, updateBus, hideBus } from './bus.js';
 import { initBot, updateBot } from './bots.js';
 import { updateRockets } from './combat.js';
+import { updateThrowables, clearThrowables } from './throwables.js';
+import { initGrass, updateGrass, resetGrass } from './world/grass.js';
 import { initInput, requestLock, updatePlayer, updateCamera, ctl } from './player.js';
 import { initHud, updateHud, toast, feed, flashHurt, hitMarker, showHud, showMap } from './ui/hud.js';
 import { initLobby, updateLobby, showLobby, getLook, setLobbyReady } from './ui/lobby.js';
@@ -33,7 +35,7 @@ const scene = new THREE.Scene();
 G.scene = scene;
 const SKY = new THREE.Color('#8fd3ff');
 scene.background = SKY;
-scene.fog = new THREE.Fog(SKY, 200, 900);
+scene.fog = new THREE.Fog(new THREE.Color('#cde9fb'), 240, 1050);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 2000);
 
 scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x7a8a5a, 1.7));
@@ -59,18 +61,26 @@ const SUN_DIR = new THREE.Vector3(0.45, 1, 0.3).normalize();
   dome.renderOrder = -1;
   scene.add(dome);
   G.dome = dome;
-  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8899aa, flatShading: true });
-  const puff = new THREE.IcosahedronGeometry(1, 0);
-  for (let i = 0; i < 40; i++) {
+  // Soft clouds: clusters of camera-facing puffs.
+  const pc = document.createElement('canvas'); pc.width = pc.height = 128;
+  const pg = pc.getContext('2d');
+  const gr = pg.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  pg.fillStyle = gr; pg.fillRect(0, 0, 128, 128);
+  const puffTex = new THREE.CanvasTexture(pc); puffTex.colorSpace = THREE.SRGBColorSpace;
+  const puffMats = [new THREE.SpriteMaterial({ map: puffTex, fog: false, depthWrite: false, color: 0xffffff }), new THREE.SpriteMaterial({ map: puffTex, fog: false, depthWrite: false, color: 0xdfe8f2 })];
+  for (let i = 0; i < 46; i++) {
     const g = new THREE.Group();
-    for (let k = 0; k < 5; k++) {
-      const m = new THREE.Mesh(puff, cloudMat);
-      m.position.set(k * 14 - 28 + Math.random() * 6, Math.random() * 6, Math.random() * 12);
-      m.scale.setScalar(10 + Math.random() * 10);
+    const n = 6 + (Math.random() * 6 | 0);
+    for (let k = 0; k < n; k++) {
+      const m = new THREE.Sprite(puffMats[k < n / 2 ? 1 : 0]);
+      const sz = 30 + Math.random() * 35;
+      m.scale.set(sz * 1.5, sz, 1);
+      m.position.set((k - n / 2) * 13 + Math.random() * 10, (k < n / 2 ? 0 : 6) + Math.random() * 8, Math.random() * 24 - 12);
       g.add(m);
     }
-    const a = Math.random() * 6.28, r = 200 + Math.random() * 500;
-    g.position.set(Math.cos(a) * r, 230 + Math.random() * 80, Math.sin(a) * r);
+    const a = Math.random() * 6.28, r = 150 + Math.random() * 650;
+    g.position.set(Math.cos(a) * r, 240 + Math.random() * 90, Math.sin(a) * r);
     scene.add(g);
   }
 }
@@ -92,6 +102,7 @@ function boot() {
   initTerrain();
   buildTerrain(scene);
   initStructures(scene);
+  initGrass(scene);
   initCharacters(scene);
   initLoot(scene);
   initStorm(scene);
@@ -121,6 +132,7 @@ function startMatch(quick) {
   G.quick = quick;
   clearWorld();
   world = generateWorld();
+  resetGrass();
   clearLoot();
   resetChestColors();
   spawnLoot(world);
@@ -128,6 +140,7 @@ function startMatch(quick) {
   clearFx();
   for (const r of G.rockets) scene.remove(r.mesh);
   G.rockets.length = 0;
+  clearThrowables();
   G.time = 0;
   G.spectate = null;
   resetBus();
@@ -246,6 +259,7 @@ function frame(now) {
   updateLoot(now / 1000, camera.position);
   updateFx(G.phase === 'play' && !paused ? dt : 0);
   updateWater(now / 1000);
+  updateGrass(camera.position, now / 1000, camera.position.y < 90);
   updateHud(dt);
   // Sun shadows follow the camera's focus.
   const focus = p.state === 'bus' ? G.bus.pos : p.pos;
@@ -265,6 +279,7 @@ export function step(dt) {
   if (G.bus.done) for (const a of actors) if (a.state === 'bus') { a.state = 'sky'; a.pos.copy(G.bus.to); a.pos.y -= 10; }
   updateBuilds(dt);
   updateRockets(dt);
+  updateThrowables(dt);
   updateStorm(dt);
   updateDrops(dt);
   if (!G.ended && p().state !== 'dead' && aliveCount() === 1) endMatch(true);

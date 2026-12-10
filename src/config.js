@@ -60,6 +60,9 @@ export const CONSUMABLES = [
   { name: 'Small Shield', rarity: 1, t: 2, max: 10, q: 3, weight: 5, sh: 25, shCap: 50 },
   { name: 'Shield Potion', rarity: 2, t: 5, max: 2, q: 1, weight: 4, sh: 50, shCap: 100 },
   { name: 'Full Restore', rarity: 4, t: 15, max: 1, q: 1, weight: 1, hp: 100, hpCap: 100, sh: 100, shCap: 100 },
+  // Throwables: no use time, used with a click.
+  { name: 'Grenade', rarity: 1, t: 0, max: 6, q: 3, weight: 4, throw: 'grenade' },
+  { name: 'Campfire', rarity: 2, t: 0, max: 2, q: 1, weight: 2, throw: 'campfire' },
 ];
 
 export const MATS = [

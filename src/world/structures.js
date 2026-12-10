@@ -155,7 +155,7 @@ class Pool {
 }
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-let piecePools = [], propPools = {}, gablePool = null;
+let piecePools = [], propPools = {}, gablePools = {};
 const tmpObj = new THREE.Object3D();
 const tmpCol = new THREE.Color();
 
@@ -179,8 +179,11 @@ export function initStructures(scene) {
   tri.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
   tri.setAttribute('uv', new THREE.Float32BufferAttribute(tu, 2));
   tri.computeVertexNormals();
-  gablePool = new Pool(scene, tri, new THREE.MeshLambertMaterial({ map: makeTex(LOOK_TEX.siding), side: THREE.DoubleSide }), 2500);
-  gablePool.color(0, tmpCol.set(1, 1, 1));
+  gablePools = {};
+  for (const k of ['siding', 'brickWall']) {
+    gablePools[k] = new Pool(scene, tri, new THREE.MeshLambertMaterial({ map: makeTex(LOOK_TEX[k]), side: THREE.DoubleSide }), 1500);
+    gablePools[k].color(0, tmpCol.set(1, 1, 1));
+  }
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 1, 6).translate(0, 0.5, 0);
   // Three stacked tiers read as a fir; a lumpy blob reads as a leafy crown.
   const pineGeo = mergeGeos([
@@ -236,7 +239,7 @@ function lumpy(geo) {
 
 export function flushStructures() {
   for (const p of piecePools) p.flush();
-  gablePool.flush();
+  for (const k in gablePools) gablePools[k].flush();
   for (const k in propPools) propPools[k].flush();
 }
 
@@ -284,7 +287,8 @@ export function rampSurface(p, x, z) {
 
 // Triangle filling the end of a pitched roof. (x, z): corner on the low edge;
 // the triangle rises over one cell along +z (axis 'x' wall) or +x (axis 'z').
-export function addGable(group, x, y, z, axis, flip, color) {
+export function addGable(group, x, y, z, axis, flip, color, look = 'siding') {
+  const gablePool = gablePools[look] || gablePools.siding;
   const i = gablePool.alloc();
   if (i < 0) return;
   tmpObj.rotation.order = 'XYZ';
@@ -294,7 +298,7 @@ export function addGable(group, x, y, z, axis, flip, color) {
   tmpObj.updateMatrix();
   gablePool.set(i, tmpObj.matrix);
   gablePool.color(i, tmpCol.set(color));
-  group.gables.push(i);
+  group.gables.push([gablePools[look] ? look : 'siding', i]);
 }
 
 export function getPiece(key) { return pieces.get(key); }
@@ -350,7 +354,7 @@ export function removePiece(p) {
   piecePools[p.look].release(p.inst);
   p.dead = true;
   // A roof losing a piece takes its gable decoration with it.
-  if (p.group && !p.group.dead) { p.group.dead = true; for (const i of p.group.gables) gablePool.release(i); }
+  if (p.group && !p.group.dead) { p.group.dead = true; for (const [k, i] of p.group.gables) gablePools[k].release(i); }
 }
 
 // Advances in-progress builds: hp and size grow over the build time.
@@ -457,10 +461,18 @@ export function clearWorld() {
   props.length = 0;
   building.clear();
   cells.clear();
-  gablePool.free.length = 0; gablePool.used = 0; gablePool.mesh.count = 0;
+  for (const k in gablePools) { const g = gablePools[k]; g.free.length = 0; g.used = 0; g.mesh.count = 0; }
 }
 
 // ---------- queries ----------
+// True where a floor or ramp covers the ground (no grass poking through).
+export function coveredAt(x, z) {
+  const s = cells.get(ck(cellOf(x), cellOf(z)));
+  if (!s) return false;
+  for (const o of s) if (o.kind === 'piece' && o.type !== 'wall') return true;
+  return false;
+}
+
 export function nearby(x, z, r, fn) {
   const s = ++stamp;
   const c0x = cellOf(x - r), c1x = cellOf(x + r), c0z = cellOf(z - r), c1z = cellOf(z + r);

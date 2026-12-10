@@ -1,5 +1,6 @@
 // Keyboard and mouse controls, third-person camera, player actions.
 import * as THREE from 'three';
+import { isThrowable, useThrowable } from './throwables.js';
 import { WEAPONS, PLAYER } from './config.js';
 import { G } from './state.js';
 import { moveActor } from './entities/actor.js';
@@ -183,7 +184,7 @@ export function updatePlayer(dt, camera) {
         const W = WEAPONS[it.w];
         if (W.auto || !p._held || p.burstLeft > 0) fire(p, origin, aim);
         if (it.mag <= 0 && p.reloadT <= 0) startReload(p);
-      } else if (it.kind === 'cons') startHeal(p);
+      } else if (it.kind === 'cons') { if (isThrowable(it)) { if (!p._held) useThrowable(p, origin, aim); } else startHeal(p); }
       p._held = true;
     } else {
       p._held = false;

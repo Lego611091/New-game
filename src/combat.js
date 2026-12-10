@@ -5,7 +5,7 @@ import { G, aliveCount } from './state.js';
 import { rayStructures, damagePiece, damageProp, nearby, pieceCenter } from './world/structures.js';
 import { rayTerrain } from './world/terrain.js';
 import { dropLoot } from './items.js';
-import { tracer, burst, explosion, damageNumber } from './fx.js';
+import { tracer, burst, explosion, damageNumber, muzzle } from './fx.js';
 import { sfx } from './audio.js';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
@@ -159,6 +159,10 @@ function shootOnce(a, origin, aimDir, it, W) {
   a.bloom = Math.min(W.maxSpread, a.bloom + W.bloom);
   const dist = a.isPlayer ? 0 : G.player ? G.player.pos.distanceTo(a.pos) : 999;
   sfx.shot(W.kind, dist);
+  if (dist < 250) {
+    const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw), len = { sn: 1.05, sg: 0.95, ar: 0.9, rl: 0.95, smg: 0.6, pi: 0.45 }[W.kind] || 0.8;
+    muzzle(v3.set(a.pos.x + fx * len + Math.cos(a.yaw) * 0.12, a.pos.y + 1.35 + aimDir.y * len, a.pos.z + fz * len - Math.sin(a.yaw) * 0.12), W.kind === 'sg' || W.kind === 'rl');
+  }
   if (W.kind === 'rl') {
     jitter(aimDir, spread, dir);
     G.rockets.push({ pos: origin.clone(), vel: dir.clone().multiplyScalar(W.speed), owner: a, dmg: base, life: 8, mesh: null });
@@ -192,6 +196,7 @@ export function swing(a, origin, aimDir, structuresOnly = false) {
 // Consumables: start using the item in the selected slot.
 export function canUse(a, it) {
   const C = CONSUMABLES[it.c];
+  if (C.throw) return false;
   if (C.hp && a.hp < C.hpCap) return true;
   if (C.sh && a.sh < C.shCap) return true;
   return false;

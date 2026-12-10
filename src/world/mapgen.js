@@ -89,8 +89,8 @@ function pitchedRoof(ix0, iz0, w, d, lv, st, tint, roofCol) {
       for (let j = iz0 + 1; j < iz0 + d - 1; j++) roof({ type: 'floor', ix: i, iz: j, lv: lv + 1 });
     }
     for (const x of [ix0 * W, (ix0 + w) * W]) {
-      addGable(group, x, y, iz0 * W, 'x', false, wallCol);
-      if (d > 1) addGable(group, x, y, (iz0 + d) * W, 'x', true, wallCol);
+      addGable(group, x, y, iz0 * W, 'x', false, wallCol, st.wall);
+      if (d > 1) addGable(group, x, y, (iz0 + d) * W, 'x', true, wallCol, st.wall);
       for (let j = iz0 + 1; j < iz0 + d - 1; j++) placePiece({ type: 'wall', ix: x / W, iz: j, lv, axis: 'x', mat: 0, color: tint, look: LOOK[st.wall] });
     }
   } else {
@@ -100,8 +100,8 @@ function pitchedRoof(ix0, iz0, w, d, lv, st, tint, roofCol) {
       for (let i = ix0 + 1; i < ix0 + w - 1; i++) roof({ type: 'floor', ix: i, iz: j, lv: lv + 1 });
     }
     for (const z of [iz0 * W, (iz0 + d) * W]) {
-      addGable(group, ix0 * W, y, z, 'z', false, wallCol);
-      if (w > 1) addGable(group, (ix0 + w) * W, y, z, 'z', true, wallCol);
+      addGable(group, ix0 * W, y, z, 'z', false, wallCol, st.wall);
+      if (w > 1) addGable(group, (ix0 + w) * W, y, z, 'z', true, wallCol, st.wall);
       for (let i = ix0 + 1; i < ix0 + w - 1; i++) placePiece({ type: 'wall', ix: i, iz: z / W, lv, axis: 'z', mat: 0, color: tint, look: LOOK[st.wall] });
     }
   }
