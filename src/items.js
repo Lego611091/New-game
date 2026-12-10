@@ -148,6 +148,8 @@ export function openChest(c, opener) {
 }
 
 export function updateLoot(time, camPos) {
+  // Draw only as many instances as have ever been handed out.
+  boxMesh.count = used; beamMesh.count = beamUsed;
   for (const l of loot) {
     const dx = l.pos.x - camPos.x, dz = l.pos.z - camPos.z;
     if (dx * dx + dz * dz > 260 * 260) { boxMesh.setMatrixAt(l.inst, ZERO); if (l.beam >= 0) beamMesh.setMatrixAt(l.beam, ZERO); continue; }

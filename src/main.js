@@ -2,9 +2,12 @@
 import * as THREE from 'three';
 import { BOTS, MATS } from './config.js';
 import { G, aliveCount } from './state.js';
-import { initTerrain, buildTerrain, updateWater, noReflect } from './world/terrain.js';
+import { initTerrain, buildTerrain, updateWater, noReflect, setWaterSun, setWaterMirror } from './world/terrain.js';
+import { initSky, updateSky, SUN_DIR, FOG_BASE } from './sky.js';
+import { onGfxChange, cycleGfx, gfxChoice, watchFps } from './quality.js';
+import { STORM, QUICK_SCALE, BUS_TIME } from './config.js';
 import { LOOKS as LOOKS_N, nearby as nearbyT } from './world/structures.js';
-import { initStructures, flushStructures, updateBuilds, clearWorld, makeGhost, onBreak, pieceCenter } from './world/structures.js';
+import { lodProps, initStructures, flushStructures, updateBuilds, clearWorld, makeGhost, onBreak, pieceCenter } from './world/structures.js';
 import { generateWorld, spawnLoot } from './world/mapgen.js';
 import { Actor } from './entities/actor.js';
 import { initCharacters, assignLook, drawCharacters } from './entities/characters.js';
@@ -17,8 +20,8 @@ import { initBus, resetBus, updateBus, hideBus } from './bus.js';
 import { initBot, updateBot } from './bots.js';
 import { updateRockets } from './combat.js';
 import { updateThrowables, clearThrowables } from './throwables.js';
-import { initGrass, updateGrass, resetGrass } from './world/grass.js';
-import { initLeaves, updateLeaves } from './world/leaves.js';
+import { initGrass, updateGrass, resetGrass, setGrassRange } from './world/grass.js';
+import { initLeaves, updateLeaves, setLeaves } from './world/leaves.js';
 import { leafTime } from './world/structures.js';
 import { initInput, requestLock, updatePlayer, updateCamera, ctl } from './player.js';
 import { initHud, updateHud, toast, feed, flashHurt, hitMarker, showHud, showMap } from './ui/hud.js';
@@ -28,106 +31,25 @@ import { randomLook } from './entities/characters.js';
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// Filmic tone mapping with a saturation boost, done in the shader (a CSS
+// filter on the canvas costs a full-screen pass every frame).
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  'vec3 CustomToneMapping( vec3 color ) { vec3 c = ACESFilmicToneMapping( color ); float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); c = mix( vec3( l ), c, 1.16 ); c = ( c - 0.5 ) * 1.04 + 0.5; return clamp( c, 0.0, 1.0 ); }');
+renderer.toneMapping = THREE.CustomToneMapping;
 renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
 G.scene = scene;
-const SKY = new THREE.Color('#78bff5');
-scene.background = SKY;
+scene.background = new THREE.Color('#78bff5');
 scene.fog = new THREE.Fog(new THREE.Color('#c6defa'), 260, 1150);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 2000);
-
-scene.add(new THREE.HemisphereLight(0xc4e0ff, 0x6f7f4a, 1.55));
-// Late-afternoon sun: warm, fairly low, long shadows.
-const sun = new THREE.DirectionalLight(0xffd7a0, 3.4);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
-sun.shadow.bias = -0.0006;
-sun.shadow.normalBias = 0.04;
-scene.add(sun, sun.target);
-const SUN_DIR = new THREE.Vector3(0.62, 0.58, 0.34).normalize();
+const { sun, envMap } = initSky(scene, renderer);
 G.sunDir = SUN_DIR;
-// Soft fill from the opposite side so shadowed faces stay cool and readable.
-const fill = new THREE.DirectionalLight(0x9ec4ff, 0.55);
-fill.position.set(-0.6, 0.4, -0.4);
-scene.add(fill);
-
-// Sky dome: deep blue overhead, a warm glow on the horizon toward the sun.
-{
-  const geo = new THREE.SphereGeometry(1500, 48, 24);
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: {
-      top: { value: new THREE.Color('#1f63d6') }, mid: { value: new THREE.Color('#78bff5') }, low: { value: new THREE.Color('#d9ecff') },
-      warm: { value: new THREE.Color('#ffc98f') }, sunDir: { value: SUN_DIR },
-    },
-    vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 warm; uniform vec3 sunDir; varying vec3 vp;
-      void main(){
-        vec3 d = normalize(vp); float h = d.y;
-        vec3 c = h > 0. ? mix(mid, top, pow(smoothstep(0., .75, h), .8)) : mix(mid, low, smoothstep(0., -.25, h));
-        vec2 sh = normalize(sunDir.xz + 1e-4); float toward = max(dot(normalize(d.xz + 1e-4), sh), 0.);
-        float band = exp(-abs(h) * 7.);
-        c = mix(c, warm, band * (.25 + .55 * pow(toward, 3.)));
-        float s = max(dot(d, sunDir), 0.);
-        c += vec3(1., .9, .7) * (pow(s, 1200.) * 4. + pow(s, 60.) * .35 + pow(s, 8.) * .18);
-        gl_FragColor = vec4(c, 1.);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const dome = new THREE.Mesh(geo, mat);
-  dome.renderOrder = -1;
-  scene.add(dome);
-  G.dome = dome;
-  // Big cumulus clouds: puffs drawn bright on top and shaded blue-grey
-  // underneath, stacked into towering clusters with flat bases.
-  const puffTex = (seed, shade) => {
-    const n = 256, pc = document.createElement('canvas'); pc.width = pc.height = n;
-    const g = pc.getContext('2d');
-    let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 26; i++) {
-      const a = r() * 6.28, d = r() * 60, x = n / 2 + Math.cos(a) * d * 1.2, y = n / 2 + Math.sin(a) * d * 0.7, rad = 34 + r() * 40;
-      const gr = g.createRadialGradient(x, y, rad * 0.2, x, y, rad);
-      gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(0.6, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
-    }
-    // Light from above: darken lower half, keep alpha.
-    g.globalCompositeOperation = 'source-atop';
-    const v = g.createLinearGradient(0, n * 0.25, 0, n * 0.85);
-    v.addColorStop(0, 'rgba(255,250,240,0)'); v.addColorStop(1, shade);
-    g.fillStyle = v; g.fillRect(0, 0, n, n);
-    const t = new THREE.CanvasTexture(pc); t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  const texes = [puffTex(3, 'rgba(150,165,195,.9)'), puffTex(11, 'rgba(160,172,200,.85)'), puffTex(29, 'rgba(140,155,190,.9)')];
-  const mats = [];
-  for (const t of texes) for (const col of [0xffffff, 0xfff0dc, 0xffdcc0]) mats.push(new THREE.SpriteMaterial({ map: t, fog: false, depthWrite: false, color: col }));
-  const sunXZ = new THREE.Vector2(SUN_DIR.x, SUN_DIR.z).normalize();
-  for (let i = 0; i < 34; i++) {
-    const g = new THREE.Group();
-    const a = Math.random() * 6.28, r = 250 + Math.random() * 750;
-    // Clouds on the sun's side catch warmer light.
-    const warmth = Math.max(0, Math.cos(a) * sunXZ.x + Math.sin(a) * sunXZ.y);
-    const n = 9 + (Math.random() * 8 | 0), wide = 1 + Math.random();
-    for (let k = 0; k < n; k++) {
-      const tier = k / n;
-      const tone = warmth > 0.6 && tier > 0.4 ? 2 : warmth > 0.3 ? 1 : 0;
-      const m = new THREE.Sprite(mats[(k % 3) * 3 + tone]);
-      const sz = (55 + Math.random() * 45) * (1.15 - tier * 0.45);
-      m.scale.set(sz * 1.4, sz, 1);
-      m.position.set((Math.random() - 0.5) * 90 * wide * (1 - tier * 0.6), tier * 70 + Math.random() * 12, (Math.random() - 0.5) * 50);
-      g.add(m);
-    }
-    g.position.set(Math.cos(a) * r, 190 + Math.random() * 110, Math.sin(a) * r);
-    scene.add(g);
-  }
-}
 
 let world = null;
 const actors = [];
@@ -141,10 +63,31 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+// How far through the match's day we are: 0 afternoon, 1 sunset.
+const STORM_TOTAL = STORM.reduce((n, [w, s]) => n + w + s, 0);
+function dayT() {
+  if (G.phase === 'menu') return 0;
+  return Math.min(1, G.time / (BUS_TIME + STORM_TOTAL * (G.quick ? QUICK_SCALE : 1)));
+}
+
+function applyGfx(level) {
+  const hi = level === 'high', lo = level === 'low';
+  renderer.setPixelRatio(hi ? Math.min(devicePixelRatio, 1.5) : lo ? 0.75 : 1);
+  resize();
+  sun.castShadow = !lo;
+  const sz = hi ? 2048 : 1024;
+  if (sun.shadow.mapSize.x !== sz) { sun.shadow.mapSize.set(sz, sz); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  setWaterMirror(hi);
+  setGrassRange(hi ? 34 : lo ? 0 : 24);
+  setLeaves(!lo);
+  const b = $('gfxBtn');
+  if (b) b.textContent = 'Graphics: ' + gfxChoice()[0].toUpperCase() + gfxChoice().slice(1) + (gfxChoice() === 'auto' ? ` (${level})` : '');
+}
+
 // ---------- setup ----------
 function boot() {
   initTerrain();
-  buildTerrain(scene, SUN_DIR);
+  buildTerrain(scene, SUN_DIR, envMap);
   initStructures(scene);
   noReflect.push(initGrass(scene), initLeaves(scene));
   initCharacters(scene);
@@ -154,6 +97,8 @@ function boot() {
   initFx(scene, camera, $('dmgnums'));
   initInput(canvas);
   ctl.ghost = makeGhost(scene);
+  onGfxChange(applyGfx);
+  $('gfxBtn').onclick = () => cycleGfx();
   ctl.onMap = (on) => showMap(on && G.phase !== 'menu');
   ctl.onWheel = (open, sel) => {
     $('wheel').hidden = !open;
@@ -311,7 +256,7 @@ document.addEventListener('pointerlockerror', () => { ctl.fallback = true; });
 let last = performance.now();
 let stormMix = 0;
 const sparkle = new THREE.Vector3();
-const FOG_CLEAR = new THREE.Color('#c6defa'), FOG_STORM = new THREE.Color('#6a2fb8');
+const FOG_CLEAR = FOG_BASE, FOG_STORM = new THREE.Color('#6a2fb8');
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -319,12 +264,12 @@ function frame(now) {
   const p = G.player;
   const paused = G.phase === 'play' && !ctl.locked && !ctl.fallback && !G.noPause;
   $('paused').hidden = !paused;
-  renderer.toneMapping = G.phase === 'menu' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = G.phase === 'menu' ? THREE.NoToneMapping : THREE.CustomToneMapping;
   if (G.phase === 'menu') { updateLobby(renderer, dt, now / 1000); return; }
   if ((G.phase === 'play' && !paused) || G.phase === 'spectate') step(dt);
   updateSpectate();
   updateCamera(camera, dt);
-  drawCharacters(actors, camera.position, now / 1000);
+  drawCharacters(actors, camera.position, now / 1000, camera);
   updateLoot(now / 1000, camera.position);
   updateFx(G.phase === 'play' && !paused ? dt : 0);
   updateWater(now / 1000);
@@ -342,15 +287,16 @@ function frame(now) {
   updateHud(dt);
   // Sun shadows follow the camera's focus.
   const focus = p.state === 'bus' ? G.bus.pos : p.pos;
-  sun.target.position.copy(focus);
-  sun.position.copy(focus).addScaledVector(SUN_DIR, 200);
-  G.dome.position.copy(camera.position);
+  updateSky(dayT(), focus, camera.position, dt);
+  setWaterSun(sun.color);
+  if (G.phase === 'play' && !paused && watchFps(dt)) toast('Graphics lowered for smoother play', 'warn');
   // Inside the storm: purple haze closes in.
   const storming = (G.phase === 'play' || G.phase === 'spectate') && G.storm && G.storm.phase >= 0 && inStorm(camera.position);
   stormMix += ((storming ? 1 : 0) - stormMix) * Math.min(1, dt * 3);
   $('stormTint').style.opacity = stormMix.toFixed(2);
   scene.fog.color.copy(FOG_CLEAR).lerp(FOG_STORM, stormMix);
   scene.fog.near = 260 - stormMix * 240; scene.fog.far = 1150 - stormMix * 1000;
+  lodProps(camera.position);
   flushStructures();
   renderer.render(scene, camera);
 }
@@ -378,4 +324,4 @@ setLobbyReady();
 requestAnimationFrame(frame);
 
 // Test hooks for automated checks.
-window.__stormfall = { G, step, startMatch, rollGun, ammoFor, ctl, camera, nearby: (x, z, r, f) => nearbyT(x, z, r, f) };
+window.__stormfall = { G, step, startMatch, rollGun, ammoFor, ctl, camera, renderer, nearby: (x, z, r, f) => nearbyT(x, z, r, f) };

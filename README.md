@@ -16,6 +16,12 @@ npm run build    # writes dist/ (index.html, style.css, game.js)
 Play online: https://lego611091.github.io/New-game/ (built and deployed by
 `.github/workflows/pages.yml` on every push to `main`).
 
+## Graphics
+
+The lobby's **Graphics** button cycles Auto / Low / Medium / High. Auto starts
+at Medium and steps down if the frame rate stays under 40. High adds mirror
+reflections in the water; Low turns off shadows and grass.
+
 ## Controls
 
 | Key | Action |
@@ -43,6 +49,8 @@ src/
   world/vending.js   vending machines and piñatas
   world/grass.js     swaying grass and wildflowers around the camera
   world/leaves.js    autumn leaves drifting down in the woods
+  sky.js             sky, sun and clouds; afternoon to sunset over a match
+  quality.js         graphics levels and the Auto frame-rate watch
   state.js           shared match state
   player.js          input, third-person camera, player actions
   bots.js            AI: drop, loot, storm rotation, combat, panic walls

@@ -225,6 +225,45 @@ class Pool {
 }
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
+// Props split into square chunks of the island, one InstancedMesh per chunk,
+// so whole chunks off screen (or outside the shadow camera) are skipped.
+// Callers use it like a Pool: alloc() hands out a token, and the chunk is
+// picked from the position in the first set().
+const CH = 240;
+class ChunkPool {
+  constructor(scene, geo, mat, cap, opt = {}) {
+    Object.assign(this, { scene, geo, mat, cap, lo: opt.lo, colored: opt.colored });
+    this.chunks = new Map(); this.tok = []; this.freeTok = [];
+  }
+  sub(x, z) {
+    const ix = Math.floor(x / CH), iz = Math.floor(z / CH), k = ix * 1000 + iz;
+    let p = this.chunks.get(k);
+    if (!p) {
+      p = new Pool(this.scene, this.geo, this.mat, this.cap);
+      p.mesh.frustumCulled = true;
+      p.center = new THREE.Vector3((ix + 0.5) * CH, 25, (iz + 0.5) * CH);
+      p.mesh.boundingSphere = new THREE.Sphere(p.center, CH * 0.72 + 45);
+      if (this.colored) p.color(0, tmpCol.set(1, 1, 1));
+      this.chunks.set(k, p);
+    }
+    return p;
+  }
+  alloc() { const t = this.freeTok.length ? this.freeTok.pop() : this.tok.length; this.tok[t] = null; return t; }
+  set(t, m) {
+    let e = this.tok[t];
+    if (!e) { const p = this.sub(m.elements[12], m.elements[14]), i = p.alloc(); if (i < 0) return; e = this.tok[t] = [p, i]; }
+    e[0].set(e[1], m);
+  }
+  color(t, c) { const e = this.tok[t]; if (e) e[0].color(e[1], c); }
+  release(t) { const e = this.tok[t]; if (e) e[0].release(e[1]); this.tok[t] = null; this.freeTok.push(t); }
+  flush() { for (const p of this.chunks.values()) p.flush(); }
+  // Far chunks swap to the cheap shape.
+  lod(cam, near) {
+    if (!this.lo) return;
+    for (const p of this.chunks.values()) p.mesh.geometry = p.center.distanceTo(cam) - CH * 0.72 > near ? this.lo : this.geo;
+  }
+}
+
 let piecePools = [], propPools = {}, gablePools = {};
 const tmpObj = new THREE.Object3D();
 const tmpCol = new THREE.Color();
@@ -268,15 +307,16 @@ export function initStructures(scene) {
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const carGeo = new THREE.BoxGeometry(1, 1, 1);
   const flat = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+  const roundLo = crownGeo(true);
   propPools = {
-    trunk: new Pool(scene, trunkGeo, flat(0x7a5232), 5200),
-    pine: new Pool(scene, pineGeo, flat(0x2c7442), 3200),
-    pineSnow: new Pool(scene, pineGeo, flat(0xe6eef2), 900),
-    round: new Pool(scene, roundGeo, swayMat(), 2400),
-    roundDark: new Pool(scene, roundGeo, swayMat(), 700),
-    deadTrunk: new Pool(scene, trunkGeo, flat(0x4d4136), 500),
-    cactus: new Pool(scene, new THREE.CylinderGeometry(0.32, 0.36, 1, 8).translate(0, 0.5, 0), flat(0x3f8f4a), 1800),
-    rock: new Pool(scene, rockGeo, flat(0x9a9a92), 1100),
+    trunk: new ChunkPool(scene, trunkGeo, flat(0x7a5232), 1400),
+    pine: new ChunkPool(scene, pineGeo, flat(0x2c7442), 1000),
+    pineSnow: new ChunkPool(scene, pineGeo, flat(0xe6eef2), 400),
+    round: new ChunkPool(scene, roundGeo, swayMat(), 800, { lo: roundLo, colored: true }),
+    roundDark: new ChunkPool(scene, roundGeo, swayMat(), 400, { lo: roundLo, colored: true }),
+    deadTrunk: new ChunkPool(scene, trunkGeo, flat(0x4d4136), 300),
+    cactus: new ChunkPool(scene, new THREE.CylinderGeometry(0.32, 0.36, 1, 8).translate(0, 0.5, 0), flat(0x3f8f4a), 900),
+    rock: new ChunkPool(scene, rockGeo, flat(0x9a9a92), 400),
     car: new Pool(scene, carGeo, flat(0xffffff), 400),
     vend: new Pool(scene, carGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), 60),
     vendPanel: new Pool(scene, carGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 60, false),
@@ -284,17 +324,17 @@ export function initStructures(scene) {
     pinCone: new Pool(scene, new THREE.ConeGeometry(0.5, 1, 10), flat(0xffffff), 300),
     carTop: new Pool(scene, carGeo, flat(0xffffff), 400),
   };
-  for (const k of ['car', 'vend', 'vendPanel', 'pinBody', 'pinCone', 'round', 'roundDark']) propPools[k].color(0, tmpCol.set(1, 1, 1));
+  for (const k of ['car', 'vend', 'vendPanel', 'pinBody', 'pinCone']) propPools[k].color(0, tmpCol.set(1, 1, 1));
   propPools.carTop.color(0, tmpCol.set(1, 1, 1));
 }
 
 // Several soft blobs merged into one billowing crown, darker underneath.
-function crownGeo() {
+function crownGeo(lo) {
   const pos = [], nrm = [], col = [];
-  const blobs = [[0, 0.15, 0, 0.95], [0.62, -0.1, 0.2, 0.62], [-0.55, -0.05, -0.3, 0.66], [0.1, -0.12, -0.62, 0.6], [-0.2, -0.1, 0.6, 0.6], [0.05, 0.72, 0.05, 0.6]];
+  const blobs = lo ? [[0, 0.1, 0, 1.25]] : [[0, 0.15, 0, 0.95], [0.62, -0.1, 0.2, 0.62], [-0.55, -0.05, -0.3, 0.66], [0.1, -0.12, -0.62, 0.6], [0.05, 0.72, 0.05, 0.6]];
   const v = new THREE.Vector3();
   for (const [bx, by, bz, br] of blobs) {
-    const g = new THREE.IcosahedronGeometry(1, 2);
+    const g = new THREE.IcosahedronGeometry(1, lo ? 0 : 1);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i);
@@ -360,6 +400,7 @@ function lumpy(geo) {
   return geo;
 }
 
+export function lodProps(cam) { propPools.round.lod(cam, 110); propPools.roundDark.lod(cam, 110); }
 export function flushStructures() {
   for (const p of piecePools) p.flush();
   for (const k in gablePools) gablePools[k].flush();

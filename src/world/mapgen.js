@@ -4,7 +4,7 @@
 import { CELL, LEVEL_H, ODDS, ISLAND_R, WATER_Y } from '../config.js';
 import { mulberry32, fbm } from '../rng.js';
 import { POIS, distToRoad, distToRiver, biome, RIVER_W } from './pois.js';
-import { height, roadWaterPoints, SNOW_Y } from './terrain.js';
+import { height, roadWaterPoints, SNOW_Y, ICE } from './terrain.js';
 import { placePiece, addProp, getPiece, removePiece, pieceKey, addGable, addChimney, LOOK } from './structures.js';
 import { dropLoot, addChest, rollGun, rollCons, rollAmmo, ammoFor } from '../items.js';
 import { stockMachines, setPinatas } from './vending.js';
@@ -294,7 +294,7 @@ export function generateWorld() {
   }
 
   // Trees, cacti and rocks across open ground, by biome.
-  const nearPoi = (x, z, pad) => POIS.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + pad);
+  const nearPoi = (x, z, pad) => Math.hypot(ICE.x - x, ICE.z - z) < ICE.r + pad || POIS.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + pad);
   for (let k = 0; k < 11000; k++) {
     const x = (rng() - 0.5) * ISLAND_R * 2.1, z = (rng() - 0.5) * ISLAND_R * 2.1;
     const h = height(x, z);

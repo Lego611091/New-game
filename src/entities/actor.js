@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLAYER, MAT_CAP, WATER_Y } from '../config.js';
-import { height } from '../world/terrain.js';
+import { height, onIce } from '../world/terrain.js';
 import { supportAt, ceilingAt, collideCylinder } from '../world/structures.js';
 
 const OUTFITS = [0xe94f37, 0x3f88c5, 0xf6ae2d, 0x44bba4, 0x8e5cd9, 0xff7eb6, 0x2e4057, 0xd0e562, 0xf26419, 0x86bbd8, 0x33658a, 0xa4243b];
@@ -64,7 +64,8 @@ export function moveActor(a, wishX, wishZ, jump, dt) {
     return;
   }
   prev.copy(a.pos);
-  const ctl = a.grounded ? 1 : P.airControl;
+  // Ice is slippery: you keep sliding and turn slowly.
+  const ctl = a.grounded ? (onIce(a.pos.x, a.pos.z, a.pos.y) ? 0.08 : 1) : P.airControl;
   const sp = P.run * (a.heal ? 0.45 : 1) * (a.ads ? 0.65 : 1) * (inWater(a) ? 0.55 : 1);
   a.vel.x += (wishX * sp - a.vel.x) * Math.min(1, 14 * ctl * dt);
   a.vel.z += (wishZ * sp - a.vel.z) * Math.min(1, 14 * ctl * dt);

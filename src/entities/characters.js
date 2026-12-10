@@ -6,7 +6,7 @@ import { RARITY, WEAPONS } from '../config.js';
 import { OUTFITS, SKIN_TONES, outfitById } from './outfits.js';
 
 const capsule = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 10);
-const sphere = (r = 1) => new THREE.SphereGeometry(r, 14, 10);
+const sphere = (r = 1) => new THREE.SphereGeometry(r, 12, 8);
 const box = () => new THREE.BoxGeometry(1, 1, 1);
 
 // slot: which outfit colour the part takes.
@@ -103,6 +103,10 @@ export class CharacterRenderer {
     this.defs = partDefs();
     this.pools = {};
     this.looks = [];
+    // Characters are packed into the first n instances each frame, so only
+    // the ones actually drawn cost anything. map: instance -> look slot.
+    this.map = [];
+    this.n = 0;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.02 });
     // The pickaxe head glows in the outfit's accent colour.
     const glow = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
@@ -127,12 +131,8 @@ export class CharacterRenderer {
     c.sleeve = o.sleeve === 'skin' ? skin : o.sleeve;
     c.cuff = o.cuff === 'skin' ? skin : o.cuff;
     this.looks[slot] = { o, c };
-    for (const k in this.defs) {
-      const d = this.defs[k];
-      const color = c[d.slot] || '#ff00ff';
-      if (d.pair) { this.pools[k].setColorAt(slot * 2, col.set(color)); this.pools[k].setColorAt(slot * 2 + 1, col.set(color)); }
-      else this.pools[k].setColorAt(slot, col.set(color));
-      this.pools[k].instanceColor.needsUpdate = true;
+    for (let i = 0; i < this.map.length; i++) if (this.map[i] === slot) this.map[i] = -1;
+    {
     }
   }
 
@@ -149,13 +149,26 @@ export class CharacterRenderer {
     else this.pools[k].setMatrixAt(slot, ZERO);
   }
   hide(slot) { for (const k in this.defs) this.hidePart(k, slot); }
-  flush() { for (const k in this.pools) this.pools[k].instanceMatrix.needsUpdate = true; }
+  flush() {
+    for (const k in this.pools) { const m = this.pools[k]; m.count = this.defs[k].pair ? this.n * 2 : this.n; m.instanceMatrix.needsUpdate = true; }
+    this.n = 0;
+  }
 
   // Poses and draws one character. a needs pos, yaw, pitch, state, walk,
   // moving, grounded, sel, item, swingT, emoteT, heal.
-  draw(a, slot, time) {
-    const look = this.looks[slot];
+  draw(a, lookSlot, time) {
+    const look = this.looks[lookSlot];
     if (!look) return;
+    const slot = this.n++;
+    if (this.map[slot] !== lookSlot) {
+      this.map[slot] = lookSlot;
+      for (const k in this.defs) {
+        const d = this.defs[k], color = col.set(look.c[d.slot] || '#ff00ff');
+        if (d.pair) { this.pools[k].setColorAt(slot * 2, color); this.pools[k].setColorAt(slot * 2 + 1, color); }
+        else this.pools[k].setColorAt(slot, color);
+        this.pools[k].instanceColor.needsUpdate = true;
+      }
+    }
     const p = pose(a, time);
     Q.setFromAxisAngle(V.set(0, 1, 0), a.yaw);
     F.root.compose(a.pos, Q, ONE);
@@ -369,9 +382,19 @@ export function assignLook(a, idx, look = randomLook()) {
   world.setLook(idx, look);
 }
 
-export function drawCharacters(actors, camPos, time) {
+const toA = new THREE.Vector3(), fwd = new THREE.Vector3();
+// Draws everyone near enough and in front of the camera (or close by, for
+// shadows).
+export function drawCharacters(actors, camPos, time, cam) {
+  if (cam) cam.getWorldDirection(fwd);
   for (const a of actors) {
-    if (a.state === 'dead' || a.state === 'bus' || (!a.isPlayer && camPos.distanceToSquared(a.pos) > 400 * 400)) { world.hide(a.slot); continue; }
+    if (a.state === 'dead' || a.state === 'bus') continue;
+    if (!a.isPlayer) {
+      toA.subVectors(a.pos, camPos);
+      const d2 = toA.lengthSq();
+      if (d2 > 300 * 300) continue;
+      if (cam && d2 > 15 * 15 && toA.dot(fwd) < -2) continue;
+    }
     world.draw(a, a.slot, time);
   }
   world.flush();

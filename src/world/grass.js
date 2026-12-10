@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { grassAt } from './terrain.js';
 import { coveredAt } from './structures.js';
 
-const N = 6000, SP = 0.85, R = 34;
+const N = 6000, SP = 0.85;
+let R = 34;
+export function setGrassRange(r) { R = r; cx = cz = 1e9; }
 let mesh, uTime, cx = 1e9, cz = 1e9;
 const cache = new Map();
 const FLOWERS = [[0.62, 0.36, 0.9], [0.98, 0.78, 0.2], [0.95, 0.95, 0.9], [0.95, 0.45, 0.35]];
@@ -72,8 +74,8 @@ function cell(i, j) {
 export function updateGrass(pos, t, show) {
   if (!mesh) return;
   uTime.value = t;
-  mesh.visible = show;
-  if (!show) return;
+  mesh.visible = show && R > 0;
+  if (!mesh.visible) return;
   if (Math.hypot(pos.x - cx, pos.z - cz) < 1.2) return;
   cx = pos.x; cz = pos.z;
   let n = 0;

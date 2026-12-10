@@ -6,7 +6,8 @@ import { biome } from './pois.js';
 import { height } from './terrain.js';
 
 const N = 220, BOX = 44;
-let pts = null, vel = null, mix = 0;
+let pts = null, vel = null, mix = 0, enabled = true;
+export function setLeaves(on) { enabled = on; }
 
 export function initLeaves(scene) {
   const c = document.createElement('canvas'); c.width = c.height = 32;
@@ -37,7 +38,7 @@ export function updateLeaves(cam, dt, t) {
   if (!pts) return;
   // Only where autumn woods grow: grassland, below the snow, near the ground.
   const ground = height(cam.position.x, cam.position.z);
-  const want = biome(cam.position.x, cam.position.z) === 'grass' && ground < 24 && cam.position.y - ground < 40 &&
+  const want = enabled && biome(cam.position.x, cam.position.z) === 'grass' && ground < 24 && cam.position.y - ground < 40 &&
     Math.sin(cam.position.x * 0.0065 + 1) * Math.cos(cam.position.z * 0.0055 - 0.7) > -0.15 ? 1 : 0;
   mix += (want - mix) * Math.min(1, dt * 0.8);
   pts.material.opacity = mix;

@@ -12,6 +12,9 @@ const ROAD = new Float32Array(N * N);
 const RIV = new Float32Array(N * N);
 const HALF = WORLD / 2;
 export const SNOW_Y = 28;
+// A frozen pond on the mountain's western shoulder.
+export const ICE = { x: -165, z: -505, r: 30, y: 33.5 };
+export function onIce(x, z, y) { return Math.hypot(x - ICE.x, z - ICE.z) < ICE.r - 0.5 && Math.abs(y - ICE.y) < 0.5; }
 
 function rawHeight(x, z) {
   const ang = Math.atan2(z, x);
@@ -43,6 +46,13 @@ function rawHeight(x, z) {
   for (const p of POIS) if (p.lake) {
     const pd = Math.hypot(x - p.x, z - p.z);
     h = Math.min(h, lerp(-4.5, h, smoothstep(p.lake - 6, p.lake + 10, pd)));
+  }
+  const id = Math.hypot(x - ICE.x, z - ICE.z);
+  if (id < ICE.r + 26) {
+    // Flat ice inside a low snowy rim.
+    const rim = ICE.y + 1.2 + (h - ICE.y) * 0.5;
+    const outer = lerp(rim, h, smoothstep(ICE.r + 4, ICE.r + 26, id));
+    h = lerp(ICE.y, outer, smoothstep(ICE.r - 1, ICE.r + 3, id));
   }
   const rd = distToRiver(x, z);
   if (rd < RIVER_W + 10) h = Math.min(h, lerp(-2.6, h, smoothstep(RIVER_W - 3, RIVER_W + 10, rd)));
@@ -97,12 +107,13 @@ const C = (h) => new THREE.Color(h);
 const PAL = {
   sand: C('#e8d39a'), wet: C('#b9a46e'), grass: C('#6fbf4a'), grass2: C('#4f9e3c'), rock: C('#8d8f86'),
   lot: C('#a7a089'), desert: C('#e0a865'), desert2: C('#cf8f50'), mesa: C('#b86a42'),
-  swamp: C('#5f7a3c'), swamp2: C('#4c5a2e'), mud: C('#6b5a3a'), snow: C('#f1f5f9'), river: C('#8fa66b'),
+  swamp: C('#5f7a3c'), swamp2: C('#4c5a2e'), mud: C('#6b5a3a'), snow: C('#f1f5f9'), ice: C('#9fd2ee'), river: C('#8fa66b'),
 };
 function groundColor(x, z, y, ny, out) {
   const b = biome(x, z);
   const i = clamp(Math.round((x + HALF) / STEP), 0, SEG), j = clamp(Math.round((z + HALF) / STEP), 0, SEG);
   if (y < WATER_Y + 0.1) return out.copy(b === 'swamp' ? PAL.mud : PAL.wet);
+  if (Math.hypot(x - ICE.x, z - ICE.z) < ICE.r + 1) return out.copy(PAL.ice);
   const nearPoi = POIS.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + 30);
   if (b === 'desert') {
     out.copy(PAL.desert).lerp(PAL.desert2, fbm(x / 30, z / 30, 9, 2));
@@ -149,7 +160,7 @@ function detailTex() {
   }, WORLD / 7);
 }
 export const noReflect = [];
-export function buildTerrain(scene, sunDir) {
+export function buildTerrain(scene, sunDir, envMap) {
   const geo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -233,12 +244,62 @@ export function buildTerrain(scene, sunDir) {
   };
   scene.add(water);
   waterMat = water.material;
+  mirrorWater = water;
+  // Cheaper water for Medium/Low: reflects only the sky.
+  cheapWater = new THREE.Mesh(new THREE.PlaneGeometry(WORLD * 4, WORLD * 4), new THREE.MeshStandardMaterial({
+    color: 0x1597c6, roughness: 0.06, metalness: 0.15, envMap, envMapIntensity: 1.1, normalMap: waterNormals,
+    normalScale: new THREE.Vector2(0.25, 0.25), transparent: true, opacity: 0.9,
+  }));
+  cheapWater.rotation.x = -Math.PI / 2;
+  cheapWater.position.y = WATER_Y;
+  cheapWater.visible = false;
+  scene.add(cheapWater);
+  buildIce(scene, envMap);
   return { mesh, water };
 }
 
-let waterNormals = null, waterMat = null;
+let waterNormals = null, waterMat = null, mirrorWater = null, cheapWater = null;
 export function updateWater(t) {
   if (waterMat) waterMat.uniforms.time.value = t * 0.6;
+  if (waterNormals) waterNormals.offset.set(t * 0.004, t * 0.0025);
+}
+export function setWaterSun(c) { if (waterMat) waterMat.uniforms.sunColor.value.copy(c); }
+export function setWaterMirror(on) {
+  if (!mirrorWater) return;
+  mirrorWater.visible = on; cheapWater.visible = !on;
+}
+
+// Glossy blue ice with white cracks and frosty patches, reflecting the sky.
+function buildIce(scene, envMap) {
+  const tex = canvasTex(512, (g, n) => {
+    g.fillStyle = '#b9e2f6'; g.fillRect(0, 0, n, n);
+    let s = 17; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 40; i++) {
+      const x = r() * n, y = r() * n, rad = 20 + r() * 70;
+      const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, r() < 0.5 ? 'rgba(255,255,255,.35)' : 'rgba(40,110,170,.25)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    g.lineCap = 'round';
+    for (let k = 0; k < 26; k++) {
+      let x = r() * n, y = r() * n, a = r() * 6.28;
+      g.strokeStyle = `rgba(255,255,255,${0.35 + r() * 0.5})`; g.lineWidth = 0.8 + r() * 1.6;
+      g.beginPath(); g.moveTo(x, y);
+      for (let j = 0; j < 10; j++) {
+        a += (r() - 0.5) * 1.2; x += Math.cos(a) * (10 + r() * 22); y += Math.sin(a) * (10 + r() * 22); g.lineTo(x, y);
+        if (r() < 0.25) { g.moveTo(x, y); }
+      }
+      g.stroke();
+    }
+  }, 3);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const ice = new THREE.Mesh(new THREE.CircleGeometry(ICE.r + 1.5, 72), new THREE.MeshStandardMaterial({
+    map: tex, roughness: 0.08, metalness: 0.2, envMap, envMapIntensity: 1.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  }));
+  ice.rotation.x = -Math.PI / 2;
+  ice.position.set(ICE.x, ICE.y + 0.03, ICE.z);
+  ice.receiveShadow = true;
+  scene.add(ice);
 }
 function roadTex() {
   const t = canvasTex(128, (g, n) => {
