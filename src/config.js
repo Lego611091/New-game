@@ -39,8 +39,15 @@ export const WEAPONS = [
   { name: 'Tactical SMG', ammo: 'L', d: [0, 17, 18, 19, 0], weight: 7, rof: 11, mag: 25, reload: 2.2, spread: 0.04, bloom: 0.006, maxSpread: 0.09, range: 120, fall: 20, hs: 1.75, kind: 'smg', auto: true },
   { name: 'Pistol', ammo: 'L', d: [23, 24, 0, 0, 0], weight: 6, rof: 6.5, mag: 16, reload: 1.5, spread: 0.025, bloom: 0.01, maxSpread: 0.07, range: 150, fall: 25, hs: 2, kind: 'pi' },
   { name: 'Revolver', ammo: 'M', d: [54, 57, 60, 0, 0], weight: 4, rof: 0.9, mag: 6, reload: 2.2, spread: 0.01, bloom: 0.02, maxSpread: 0.05, range: 200, fall: 40, hs: 2, kind: 'pi' },
-  { name: 'Hunting Rifle', ammo: 'H', d: [0, 86, 90, 0, 0], weight: 4, rof: 0.8, mag: 1, reload: 1.9, spread: 0.004, bloom: 0, maxSpread: 0.004, range: 500, fall: 500, hs: 2.5, kind: 'sn', scope: 28 },
-  { name: 'Bolt-Action Sniper', ammo: 'H', d: [0, 0, 105, 110, 116], weight: 4, rof: 0.33, mag: 1, reload: 2.6, spread: 0.002, bloom: 0, maxSpread: 0.002, range: 700, fall: 700, hs: 2.5, kind: 'sn', scope: 18 },
+  { name: 'Light Machine Gun', ammo: 'M', d: [0, 25, 26, 0, 0], weight: 4, rof: 8, mag: 100, reload: 4.4, spread: 0.034, bloom: 0.005, maxSpread: 0.09, range: 200, fall: 40, hs: 1.5, kind: 'mg', auto: true, structMul: 1.3 },
+  // Minigun: spins up for half a second before it fires, then shreds builds.
+  { name: 'Minigun', ammo: 'L', d: [0, 0, 0, 18, 19], weight: 4, rof: 12, mag: 120, reload: 4.8, spread: 0.045, bloom: 0.003, maxSpread: 0.08, range: 160, fall: 30, hs: 1.5, kind: 'mg', auto: true, spin: 0.5, structMul: 1.8, slow: 0.7 },
+  { name: 'Double Barrel', ammo: 'S', d: [0, 0, 0, 120, 126], weight: 3, rof: 1.6, mag: 2, reload: 3.4, spread: 0.11, bloom: 0, maxSpread: 0.11, pellets: 10, range: 20, fall: 4, hs: 1.6, kind: 'sg' },
+  { name: 'Hunting Rifle', ammo: 'H', d: [0, 86, 90, 0, 0], weight: 5, rof: 0.8, mag: 1, reload: 1.9, spread: 0.004, bloom: 0, maxSpread: 0.004, range: 500, fall: 500, hs: 2.5, kind: 'sn', scope: 28 },
+  { name: 'Semi-Auto Sniper', ammo: 'H', d: [0, 0, 63, 66, 70], weight: 4, rof: 1.5, mag: 10, reload: 2.6, spread: 0.005, bloom: 0.014, maxSpread: 0.03, range: 450, fall: 300, hs: 2, kind: 'sn', scope: 30 },
+  { name: 'Bolt-Action Sniper', ammo: 'H', d: [0, 0, 105, 110, 116], weight: 5, rof: 0.33, mag: 1, reload: 2.6, spread: 0.002, bloom: 0, maxSpread: 0.002, range: 700, fall: 700, hs: 2.5, kind: 'sn', scope: 18 },
+  // Heavy Sniper: one huge shot that also wrecks a build in a hit or two.
+  { name: 'Heavy Sniper', ammo: 'H', d: [0, 0, 0, 150, 157], weight: 3, rof: 0.28, mag: 1, reload: 3.4, spread: 0.0015, bloom: 0, maxSpread: 0.0015, range: 800, fall: 800, hs: 2.5, kind: 'sn', scope: 16, structMul: 3 },
   { name: 'Rocket Launcher', ammo: 'R', d: [0, 0, 110, 116, 121], weight: 2, rof: 0.75, mag: 1, reload: 3.3, spread: 0.006, bloom: 0, maxSpread: 0.006, range: 400, fall: 400, hs: 1, kind: 'rl', speed: 60, blast: 5 },
 ];
 

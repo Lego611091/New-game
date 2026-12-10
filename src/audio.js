@@ -33,7 +33,7 @@ function tone(freq, dur, vol, type = 'sine', to = null) {
 
 const SHOT = {
   ar: [0.12, 1600, 0.5], smg: [0.08, 2200, 0.4], pi: [0.1, 1900, 0.45], sg: [0.3, 900, 0.8],
-  sn: [0.45, 1200, 0.9], rl: [0.5, 500, 0.7],
+  sn: [0.45, 1200, 0.9], rl: [0.5, 500, 0.7], mg: [0.07, 1300, 0.42],
 };
 export const sfx = {
   shot(kind, dist = 0) {
@@ -49,6 +49,7 @@ export const sfx = {
   build() { tone(520, 0.05, 0.12, 'square', 760); },
   pickup() { tone(660, 0.06, 0.15, 'sine', 990); },
   boom(dist = 0) { const v = Math.max(0.05, 1 - dist / 300); noise(0.9, 400, 0.5, v); tone(60, 0.6, v * 0.6, 'sine', 30); },
+  spin() { tone(90, 0.5, 0.12, 'sawtooth', 420); },
   reload() { tone(300, 0.05, 0.12, 'square'); setTimeout(() => tone(420, 0.05, 0.12, 'square'), 120); },
   shieldBreak() { tone(1800, 0.18, 0.18, 'triangle', 600); noise(0.15, 3000, 1, 0.12, 'highpass'); },
   heal() { tone(440, 0.25, 0.12, 'sine', 880); },

@@ -33,6 +33,17 @@ within 90 seconds, then hold **E** at a **Reboot Van** (blue boxes on the map,
 one by most towns) for 4 seconds to bring them back. Bot teammates collect and
 use cards too, including yours.
 
+## Weapons
+
+Rifles (assault, heavy, burst), shotguns (pump, tactical, double barrel), a
+tactical SMG, pistol and revolver, a **Light Machine Gun** (100-round drum),
+the **Minigun** (holds fire to spin up for half a second, then fires 12 shots
+a second, slows you while firing and tears through builds), snipers
+(**Hunting Rifle**, **Semi-Auto Sniper**, **Bolt-Action Sniper**, and the
+one-shot **Heavy Sniper** that also wrecks builds) and a rocket launcher.
+Rarer colours hit harder; the Minigun and Heavy Sniper only come in epic and
+legendary.
+
 ## Terrain
 
 Roads wind across the island on smooth curves, and the ground is levelled

@@ -151,10 +151,21 @@ function jitter(base, spread, out) {
 export function fire(a, origin, aimDir) {
   if (a.down) return;
   const it = a.item;
-  if (!it || it.kind !== 'gun' || a.fireCd > 0 || a.swapCd > 0 || a.reloadT > 0) return false;
-  if (it.mag <= 0) { startReload(a); return false; }
+  if (!it || it.kind !== 'gun') return false;
   const W = WEAPONS[it.w];
+  // Spin-up (minigun): holding fire winds it up; it fires once wound up and
+  // winds down when you let go. Bots skip the wind-up.
+  if (W.spin && a.isPlayer) {
+    const now = G.time, e = now - (a.spinLast ?? -9), was = a.spin || 0;
+    a.spinLast = now;
+    a.spin = e < 0.15 ? Math.min(W.spin, was + e) : Math.max(0, was - (e - 0.15) * 0.8);
+    if (e >= 0.15 && a.spin < W.spin * 0.5) sfx.spin();
+    if (a.spin < W.spin) return false;
+  }
+  if (a.fireCd > 0 || a.swapCd > 0 || a.reloadT > 0) return false;
+  if (it.mag <= 0) { startReload(a); return false; }
   if (W.burst && a.burstLeft <= 0) a.burstLeft = W.burst;
+  if (W.slow) { a.fireSlow = W.slow; a.fireSlowT = 0.25; }
   shootOnce(a, origin, aimDir, it, W);
   if (W.burst) { a.burstLeft--; a.fireCd = a.burstLeft > 0 ? 0.07 : 1 / W.rof; }
   else a.fireCd = 1 / W.rof;
@@ -171,7 +182,7 @@ function shootOnce(a, origin, aimDir, it, W) {
   const dist = a.isPlayer ? 0 : G.player ? G.player.pos.distanceTo(a.pos) : 999;
   sfx.shot(W.kind, dist);
   if (dist < 250) {
-    const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw), len = { sn: 1.05, sg: 0.95, ar: 0.9, rl: 0.95, smg: 0.6, pi: 0.45 }[W.kind] || 0.8;
+    const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw), len = { sn: 1.05, sg: 0.95, ar: 0.9, rl: 0.95, smg: 0.6, pi: 0.45, mg: 1.0 }[W.kind] || 0.8;
     muzzle(v3.set(a.pos.x + fx * len + Math.cos(a.yaw) * 0.12, a.pos.y + 1.35 + aimDir.y * len, a.pos.z + fz * len - Math.sin(a.yaw) * 0.12), W.kind === 'sg' || W.kind === 'rl');
   }
   if (W.kind === 'rl') {
@@ -187,7 +198,7 @@ function shootOnce(a, origin, aimDir, it, W) {
     const per = base / n;
     const fall = hit.t < W.fall ? 1 : Math.max(0.5, 1 - ((hit.t - W.fall) / Math.max(1, W.range - W.fall)) * 0.6);
     if (hit.actor) damageActor(hit.actor, per * fall * (hit.head ? W.hs : 1), a, hit.head, 'gun');
-    else if (hit.obj) hitObject(hit.obj, per, hit.point, a, false);
+    else if (hit.obj) hitObject(hit.obj, per * (W.structMul || 1), hit.point, a, false);
     else if (hit.ground) burst(hit.point, 0x9b8b6b, 2, 2, 1);
   }
 }

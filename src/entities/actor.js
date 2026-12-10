@@ -22,6 +22,7 @@ export class Actor {
 
   reset() {
     this.pos.set(0, 0, 0);
+    this.spin = 0; this.spinLast = -9; this.fireSlowT = 0;
     this.vel.set(0, 0, 0);
     this.yaw = 0; this.pitch = 0;
     this.hp = 100; this.sh = 0;
@@ -67,7 +68,8 @@ export function moveActor(a, wishX, wishZ, jump, dt) {
   prev.copy(a.pos);
   // Ice is slippery: you keep sliding and turn slowly.
   const ctl = a.grounded ? (onIce(a.pos.x, a.pos.z, a.pos.y) ? 0.08 : 1) : P.airControl;
-  const sp = P.run * (a.down ? 0.3 : 1) * (a.heal ? 0.45 : 1) * (a.ads ? 0.65 : 1) * (inWater(a) ? 0.55 : 1);
+  if (a.fireSlowT > 0) a.fireSlowT -= dt;
+  const sp = P.run * (a.fireSlowT > 0 ? a.fireSlow : 1) * (a.down ? 0.3 : 1) * (a.heal ? 0.45 : 1) * (a.ads ? 0.65 : 1) * (inWater(a) ? 0.55 : 1);
   a.vel.x += (wishX * sp - a.vel.x) * Math.min(1, 14 * ctl * dt);
   a.vel.z += (wishZ * sp - a.vel.z) * Math.min(1, 14 * ctl * dt);
   if (jump && a.grounded && !a.down && !inWater(a)) { a.vel.y = P.jump; a.grounded = false; }

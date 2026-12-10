@@ -88,6 +88,7 @@ function bestWeaponFor(b, dist) {
     if (W.kind === 'sg') sc *= dist < 12 ? 2.2 : dist < 25 ? 0.6 : 0.05;
     if (W.kind === 'sn') sc *= dist > 50 ? 1.5 : 0.25;
     if (W.kind === 'smg' || W.kind === 'pi') sc *= dist < 35 ? 1.2 : 0.5;
+    if (W.kind === 'mg') sc *= dist < 45 ? 1.25 : 0.6;
     if (W.kind === 'rl') sc *= dist > 12 ? 0.8 : 0.01;
     if (s.mag <= 0) sc *= 0.3;
     if (sc > score) { score = sc; best = i; }
@@ -372,7 +373,7 @@ export function updateBot(b, dt) {
     b.pitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
     const it = b.item;
     const W = it && it.kind === 'gun' ? WEAPONS[it.w] : null;
-    const want = !W ? 1.6 : W.kind === 'sg' ? 5 : W.kind === 'sn' ? 60 : W.kind === 'smg' || W.kind === 'pi' ? 14 : 25;
+    const want = !W ? 1.6 : W.kind === 'sg' ? 5 : W.kind === 'sn' ? 60 : W.kind === 'smg' || W.kind === 'pi' ? 14 : W.kind === 'mg' ? 18 : 25;
     ai.strafeT -= dt;
     if (ai.strafeT <= 0) { ai.strafe = Math.random() < 0.5 ? -1 : 1; ai.strafeT = rand(0.5, 1.4); }
     const fwd = dist > want * 1.2 ? 1 : dist < want * 0.6 ? -0.7 : 0;

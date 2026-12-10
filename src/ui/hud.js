@@ -50,6 +50,7 @@ const KIND_ICON = {
   pi: '<path d="M10 9h22v6H20l-2 8h-6l2-8h-4z"/>',
   sn: '<path d="M1 13h30l7-2v4H18l-3 6h-4l2-6H1zM14 8h10v3H14z"/>',
   rl: '<path d="M4 9h30v8H4zM12 17h4l-1 5h-4z"/>',
+  mg: '<path d="M2 10h8v-2h18v3h10v2H28v3h10v2H28v2H18l-2 5h-5l2-5H2z"/>',
   pick: '<path d="M8 6c8-4 18-4 26 2l-2 2c-5-3-10-4-15-3L10 24H6l9-16c-2 0-4 0-5 1z"/>',
   cons: '<rect x="10" y="4" width="18" height="20" rx="4"/><path d="M17 8h4v5h5v4h-5v5h-4v-5h-5v-4h5z" fill="#fff"/>',
 };
@@ -84,7 +85,7 @@ export function updateHud(dt) {
       if (it) {
         const r = itemRarity(it);
         bg = `linear-gradient(160deg, ${RARITY[r].color}, ${shade(RARITY[r].color)})`;
-        if (it.kind === 'gun') inner = icon(WEAPONS[it.w].kind) + `<span>${WEAPONS[it.w].name.replace('Assault Rifle', 'AR')}</span>`;
+        if (it.kind === 'gun') inner = icon(WEAPONS[it.w].kind) + `<span>${WEAPONS[it.w].name.replace('Assault Rifle', 'AR').replace('Light Machine Gun', 'LMG')}</span>`;
         else if (CONSUMABLES[it.c].throw) inner = icon(CONSUMABLES[it.c].throw) + `<span>${CONSUMABLES[it.c].name}</span><span class="q">${it.n}</span>`;
         else inner = icon('cons') + `<span>${CONSUMABLES[it.c].name}</span><span class="q">${it.n}</span>`;
       }
