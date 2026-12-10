@@ -38,6 +38,7 @@ export class Actor {
     this.lastHit = 0; this.lastShooter = null;
     this.ads = false;
     this.emoteT = 0;
+    this.down = false; this.reviveT = 0;
   }
 
   get alive() { return this.state !== 'dead' && this.state !== 'bus'; }
@@ -66,10 +67,10 @@ export function moveActor(a, wishX, wishZ, jump, dt) {
   prev.copy(a.pos);
   // Ice is slippery: you keep sliding and turn slowly.
   const ctl = a.grounded ? (onIce(a.pos.x, a.pos.z, a.pos.y) ? 0.08 : 1) : P.airControl;
-  const sp = P.run * (a.heal ? 0.45 : 1) * (a.ads ? 0.65 : 1) * (inWater(a) ? 0.55 : 1);
+  const sp = P.run * (a.down ? 0.3 : 1) * (a.heal ? 0.45 : 1) * (a.ads ? 0.65 : 1) * (inWater(a) ? 0.55 : 1);
   a.vel.x += (wishX * sp - a.vel.x) * Math.min(1, 14 * ctl * dt);
   a.vel.z += (wishZ * sp - a.vel.z) * Math.min(1, 14 * ctl * dt);
-  if (jump && a.grounded && !inWater(a)) { a.vel.y = P.jump; a.grounded = false; }
+  if (jump && a.grounded && !a.down && !inWater(a)) { a.vel.y = P.jump; a.grounded = false; }
   a.vel.y -= P.gravity * dt;
   a.pos.x += a.vel.x * dt;
   a.pos.z += a.vel.z * dt;

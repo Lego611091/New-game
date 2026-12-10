@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { WEAPONS, CONSUMABLES, RARITY, MATS, AMMO, STORM, ISLAND_R, WORLD } from '../config.js';
 import { G, aliveCount } from '../state.js';
+import { getVans, getCards } from '../squad.js';
 import { ctl } from '../player.js';
 import { POIS } from '../world/pois.js';
 import { terrainColorAt } from '../world/terrain.js';
@@ -111,7 +112,12 @@ export function updateHud(dt) {
   el.scope.classList.toggle('on', !!scoped);
   el.cross.style.display = building || scoped || p.state !== 'ground' ? 'none' : '';
   // Prompt and progress.
-  el.prompt.innerHTML = !ctl.prompt ? '' : ctl.prompt.startsWith('T  ') ? `<kbd>T</kbd>${escapeHtml(ctl.prompt.slice(3))}` : `<kbd>E</kbd>${escapeHtml(ctl.prompt)}`;
+  const pr = ctl.prompt || '';
+  el.prompt.innerHTML = !pr ? ''
+    : pr.startsWith('T  ') ? `<kbd>T</kbd>${escapeHtml(pr.slice(3))}`
+    : pr.startsWith('Hold E  ') ? `Hold <kbd>E</kbd>${escapeHtml(pr.slice(8))}`
+    : /^(Knocked|Reviving|Rebooting)/.test(pr) ? escapeHtml(pr)
+    : `<kbd>E</kbd>${escapeHtml(pr)}`;
   if (ctl.promptRarity && ctl.promptRarity.kind === 'gun') el.prompt.style.color = RARITY[ctl.promptRarity.rarity].color; else el.prompt.style.color = '';
   if (p.heal) {
     const C = CONSUMABLES[p.item.c];
@@ -142,7 +148,16 @@ export function hitMarker(head) { hitT = 0.15; el.hitm.className = head ? 'head'
 
 export function feed(victim, killer, kind) {
   const d = document.createElement('div');
-  const how = { storm: 'was lost to the storm', fall: 'fell to their death', blast: 'was blown up', trap: 'stepped on a trap' }[kind];
+  if (kind === 'knock') {
+    const d2 = document.createElement('div');
+    if (killer) d2.innerHTML = `<b>${escapeHtml(killer.name)}</b> knocked ${escapeHtml(victim.name)}`; else d2.textContent = `${victim.name} was knocked`;
+    if (killer?.isPlayer || victim.isPlayer || victim.mate) d2.className = 'me';
+    el.feed.prepend(d2);
+    while (el.feed.children.length > 6) el.feed.lastChild.remove();
+    setTimeout(() => d2.remove(), 6000);
+    return;
+  }
+  const how = { bleed: 'bled out', storm: 'was lost to the storm', fall: 'fell to their death', blast: 'was blown up', trap: 'stepped on a trap' }[kind];
   if (killer) d.innerHTML = `<b>${escapeHtml(killer.name)}</b> eliminated ${escapeHtml(victim.name)}`;
   else d.textContent = `${victim.name} ${(how || 'was eliminated').replace(/^was /, victim.isPlayer ? 'were ' : 'was ').replace('their', victim.isPlayer ? 'your' : 'their')}`;
   if (killer?.isPlayer || victim.isPlayer) d.className = 'me';
@@ -166,7 +181,7 @@ export function setupSquadHud() {
   const mates = G.actors.filter((a) => a.mate);
   const box = document.getElementById('squad'), layer = document.getElementById('mateTags');
   box.hidden = !mates.length;
-  box.innerHTML = mates.map((a) => `<div>${escapeHtml(a.name)}<i><b></b></i></div>`).join('');
+  box.innerHTML = mates.map(() => `<div><span></span><i><b></b></i></div>`).join('');
   layer.innerHTML = mates.map((a) => `<div class="mateTag">${escapeHtml(a.name)}<i><b></b></i></div>`).join('');
   rows = mates.map((a, i) => ({ a, row: box.children[i], tag: layer.children[i] }));
   tags = rows;
@@ -176,7 +191,11 @@ export function updateSquadHud(cam) {
   const W = innerWidth, H = innerHeight;
   for (const { a, row, tag } of rows) {
     const dead = a.state === 'dead';
-    row.classList.toggle('dead', dead);
+    const card = dead && getCards().some((c) => c.owner === a);
+    row.classList.toggle('dead', dead && !card);
+    row.classList.toggle('down', !!a.down);
+    row.classList.toggle('card', card);
+    row.firstChild.textContent = a.name + (a.down ? ' · DOWN' : card ? ' · reboot card' : '');
     row.lastChild.firstChild.style.width = Math.max(0, a.hp) + '%';
     // Name tag over their head when on screen.
     tagV.copy(a.pos); tagV.y += 2.25;
@@ -190,6 +209,17 @@ export function updateSquadHud(cam) {
   }
 }
 
+// Reboot vans (blue squares), reboot cards, and teammates (red when down).
+function squadMarks(g, sx, sz, k) {
+  if (!G.settings.squad) return;
+  for (const v of getVans()) {
+    g.fillStyle = v.cd > 0 ? '#556' : '#2b78d6'; g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+    g.fillRect(sx(v.x) - 4 * k, sz(v.z) - 3 * k, 8 * k, 6 * k); g.strokeRect(sx(v.x) - 4 * k, sz(v.z) - 3 * k, 8 * k, 6 * k);
+  }
+  for (const c of getCards()) if (!c.holder) dot(g, sx(c.x), sz(c.z), 3.5 * k, '#9fe4ff');
+  for (const a of G.actors) if (a.mate && a.alive) dot(g, sx(a.pos.x), sz(a.pos.z), 4 * k, a.down ? '#ff5a5a' : '#3fa9ff');
+}
+
 function drawMini() {
   const p = G.player, g = mini, W = 200, span = p.state === 'ground' ? 200 : 520;
   const cx = p.state === 'bus' ? G.bus.pos.x : p.pos.x, cz = p.state === 'bus' ? G.bus.pos.z : p.pos.z;
@@ -201,7 +231,7 @@ function drawMini() {
   stormOverlay(g, sx, sz, k, W);
   if (!G.bus.done) busLine(g, sx, sz);
   for (const d of G.drops) dot(g, sx(d.x), sz(d.z), 4, '#3f9fdc');
-  for (const a of G.actors) if (a.mate && a.alive) dot(g, sx(a.pos.x), sz(a.pos.z), 4, '#3fa9ff');
+  squadMarks(g, sx, sz, 1);
   arrow(g, W / 2, W / 2, p.yaw, 7);
 }
 
@@ -221,7 +251,7 @@ function drawBig() {
   for (const d of G.drops) dot(g, sx(d.x), sz(d.z), 6, '#3f9fdc');
   const p = G.player;
   const px = p.state === 'bus' ? G.bus.pos.x : p.pos.x, pz = p.state === 'bus' ? G.bus.pos.z : p.pos.z;
-  for (const a of G.actors) if (a.mate && a.alive) dot(g, sx(a.pos.x), sz(a.pos.z), 6, '#3fa9ff');
+  squadMarks(g, sx, sz, 1.5);
   arrow(g, sx(px), sz(pz), p.yaw, 11);
 }
 

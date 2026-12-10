@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { WEAPONS, CONSUMABLES } from './config.js';
 import { G, aliveCount, sameTeam } from './state.js';
+import { tryKnock, onEliminated } from './squad.js';
 import { rayStructures, damagePiece, damageProp, nearby, pieceCenter } from './world/structures.js';
 import { rayTerrain } from './world/terrain.js';
 import { dropLoot } from './items.js';
@@ -89,13 +90,14 @@ export function damageActor(t, dmg, from, head, kind) {
   t.lastHit = G.time;
   if (from && from !== t) t.lastShooter = from;
   t.heal = null;
-  if (t.hp <= 0) kill(t, from, kind);
+  if (t.hp <= 0) { if (!t.down && kind !== 'bleed' && tryKnock(t, from)) return; kill(t, from, kind); }
 }
 
 export function kill(t, from, kind) {
   if (t.state === 'dead') return;
   t.place = aliveCount();
   t.state = 'dead';
+  onEliminated(t);
   t.hp = 0;
   const { x, y, z } = t.pos;
   for (const s of t.slots) if (s) dropLoot(s, x, y, z, 1.6);
@@ -147,6 +149,7 @@ function jitter(base, spread, out) {
 
 // Fires the held gun from origin toward aimDir (unit). Returns true if fired.
 export function fire(a, origin, aimDir) {
+  if (a.down) return;
   const it = a.item;
   if (!it || it.kind !== 'gun' || a.fireCd > 0 || a.swapCd > 0 || a.reloadT > 0) return false;
   if (it.mag <= 0) { startReload(a); return false; }
@@ -191,6 +194,7 @@ function shootOnce(a, origin, aimDir, it, W) {
 
 // Melee swing with the pickaxe.
 export function swing(a, origin, aimDir, structuresOnly = false) {
+  if (a.down) return;
   if (a.fireCd > 0 || a.swapCd > 0) return false;
   a.fireCd = 0.45; a.swingT = 0.25;
   const hit = castRay(origin, aimDir, a.isPlayer ? 4.2 : 3.4, a);
@@ -210,6 +214,7 @@ export function canUse(a, it) {
   return false;
 }
 export function startHeal(a) {
+  if (a.down) return;
   const it = a.item;
   if (!it || it.kind !== 'cons' || a.heal || a.swapCd > 0) return false;
   if (!canUse(a, it)) return false;

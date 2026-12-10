@@ -144,6 +144,7 @@ const isLobby = () => lobbyOn;
 export function showLobby(on) {
   lobbyOn = on;
   $('lobby').hidden = !on;
+  document.body.classList.toggle('inLobby', on);
   if (on) { stopQueue(); showCareer(); }
 }
 

@@ -24,6 +24,14 @@ teammates), and how sharp enemy bots are: **Easy** (default), **Normal** or
 pump, follow you, go after whoever shoots you, and heal between fights. There
 is no friendly fire. Your squad wins if it is the last team standing.
 
+In a squad you get **knocked down** instead of eliminated while a teammate is
+still standing: you crawl and slowly bleed out. Hold **E** next to a downed
+teammate for 5 seconds to revive them (bot teammates do the same for you).
+When a squad member is eliminated they drop a **reboot card**. Walk over it
+within 90 seconds, then hold **E** at a **Reboot Van** (blue boxes on the map,
+one by most towns) for 4 seconds to bring them back. Bot teammates collect and
+use cards too, including yours.
+
 ## Graphics
 
 The lobby's **Graphics** button cycles Auto / Low / Medium / High. Auto starts

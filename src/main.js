@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BOTS, MATS } from './config.js';
 import { G, aliveCount, teamsLeft } from './state.js';
 import { initTerrain, buildTerrain, updateWater, noReflect, setWaterSun, setWaterMirror } from './world/terrain.js';
+import { initSquad, resetSquadMatch, updateSquad } from './squad.js';
 import { initSky, updateSky, SUN_DIR, FOG_BASE } from './sky.js';
 import { onGfxChange, cycleGfx, gfxChoice, watchFps } from './quality.js';
 import { STORM, QUICK_SCALE, BUS_TIME } from './config.js';
@@ -93,6 +94,7 @@ function boot() {
   initCharacters(scene);
   initLoot(scene);
   initStorm(scene);
+  initSquad(scene);
   initBus(scene);
   initFx(scene, camera, $('dmgnums'));
   initInput(canvas);
@@ -166,6 +168,7 @@ function startMatch(quick) {
     if (!a.isPlayer) initBot(a);
   });
   G.teamWon = false;
+  resetSquadMatch();
   setupSquadHud();
   G.player.yaw = G.bus.yaw;
   G.phase = 'play';
@@ -179,6 +182,29 @@ function startMatch(quick) {
   toast('Board the blimp: press Space to jump', 'warn');
 }
 
+G.onKnock = (t, by) => {
+  feed(t, by, 'knock');
+  if (t.isPlayer) toast('You were knocked down! Crawl to your squad', 'warn');
+  else if (t.mate) toast(`${t.name} is down. Hold E next to them to revive`, 'warn');
+  else if (by?.isPlayer) { toast(`Knocked ${t.name}`, 'elim'); sfx.elim(); }
+};
+G.onRevive = (t, by) => {
+  if (t.isPlayer) toast(`${by.name} revived you!`, 'loot');
+  else toast(by.isPlayer ? `You revived ${t.name}` : `${by.name} revived ${t.name}`, 'loot');
+};
+G.onCard = (c, by) => {
+  if (by.isPlayer) toast(`Got ${c.owner.name}'s reboot card. Take it to a Reboot Van (blue on the map)`, 'loot');
+  else if (c.owner.isPlayer) toast(`${by.name} grabbed your reboot card`, 'loot');
+};
+G.onReboot = (o) => {
+  if (o.isPlayer) {
+    G.phase = 'play'; G.ended = false; G.spectate = null;
+    $('spec').hidden = true; $('end').hidden = true;
+    showHud(true); requestLock();
+    toast('You were rebooted! Glide down and get back in the fight', 'elim');
+  } else toast(`${o.name} was rebooted`, 'loot');
+};
+
 function onKill(victim, killer, kind) {
   feed(victim, killer, kind);
   if (killer && killer.isPlayer && !victim.isPlayer) { toast(`Eliminated ${victim.name}`, 'elim'); sfx.elim(); }
@@ -186,7 +212,11 @@ function onKill(victim, killer, kind) {
   if (victim.isPlayer) {
     const mate = actors.find((a) => a.mate && a.alive);
     G.spectate = mate || (killer && killer.alive && killer !== victim ? killer : null);
-    setTimeout(() => endMatch(false), 1600);
+    if (mate) {
+      // Your squad can still bring you back.
+      G.phase = 'spectate';
+      toast('Eliminated. A teammate can grab your reboot card and reboot you at a Reboot Van', 'warn');
+    } else setTimeout(() => endMatch(false), 1600);
   }
   else if (G.spectate === victim) setTimeout(() => { if (G.spectate === victim) pickSpectate(killer && killer.alive ? killer : null, 0); }, 1200);
 }
@@ -334,6 +364,9 @@ export function step(dt) {
   updateThrowables(dt);
   updateStorm(dt);
   updateDrops(dt);
+  updateSquad(dt);
+  // Whole squad gone while you were waiting on a reboot.
+  if (G.settings.squad && p().state === 'dead' && !G.ended && !actors.some((a) => a.mate && a.alive) && !G.teamWon) endMatch(false);
   const teams = teamsLeft();
   if (teams.size === 1 && teams.has(p().team) && !G.teamWon && G.bus.done) {
     G.teamWon = true;

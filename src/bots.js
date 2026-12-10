@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { WEAPONS, ISLAND_R, CONSUMABLES } from './config.js';
 import { G, sameTeam } from './state.js';
+import { getCards, heldCards, nearestVan, reviveTick, rebootTick } from './squad.js';
 import { rand, weighted } from './rng.js';
 import { POIS } from './world/pois.js';
 import { isLand, height } from './world/terrain.js';
@@ -22,7 +23,7 @@ const DIFF = {
   normal: { skill: [0.25, 0.45], react: [0.9, 1.7], sight: 75, build: 0.4, dmg: 0.8, burst: [0.4, 1], rest: [0.5, 1.3] },
   hard: { skill: [0.1, 0.32], react: [0.6, 1.4], sight: 90, build: 0.55, dmg: 1, burst: [0.5, 1.2], rest: [0.4, 1.1] },
 };
-const MATE = { skill: [0, 0.05], react: [0.2, 0.4], sight: 110, build: 0.75, dmg: 1.3, burst: [0.9, 1.6], rest: [0.12, 0.35] };
+const MATE = { skill: [0, 0.05], react: [0.2, 0.4], sight: 70, build: 0.75, dmg: 1.3, burst: [0.9, 1.6], rest: [0.12, 0.35] };
 const eye = new THREE.Vector3(), tgt = new THREE.Vector3(), d = new THREE.Vector3();
 
 export function initBot(b) {
@@ -140,6 +141,16 @@ function think(b) {
     ai.goal = { x: tx + rand(-0.4, 0.4) * Math.max(4, s.nr), z: tz + rand(-0.4, 0.4) * Math.max(4, s.nr), storm: true };
     if (ai.enemy && !out) ai.goal = null;
   }
+  // Squad jobs come before looting: revive, grab reboot cards, reboot.
+  // Reviving someone close by even beats running from the storm.
+  if (ai.goal && ai.goal.storm && G.settings.squad) {
+    const sq = squadGoal(b);
+    if (sq && sq.revive && sq.revive.pos.distanceTo(b.pos) < 25) { ai.goal = sq; ai.enemy = null; }
+  }
+  if (!ai.goal && G.settings.squad && (!ai.enemy || ai.enemy.pos.distanceTo(b.pos) > 30)) {
+    const sq = squadGoal(b);
+    if (sq) { ai.goal = sq; ai.enemy = null; }
+  }
   if (!ai.goal && !ai.enemy) {
     const guns = b.slots.filter((x) => x && x.kind === 'gun').length;
     const free = b.slots.includes(null);
@@ -162,7 +173,7 @@ function think(b) {
     if (best) ai.goal = { x: best.pos.x, z: best.pos.z, loot: best };
   }
   // Stay with the leader: catch up when far, otherwise hover nearby.
-  if (lead && !ai.enemy && !(ai.goal && ai.goal.storm)) {
+  if (lead && !ai.enemy && !(ai.goal && (ai.goal.storm || ai.goal.squad))) {
     const far = Math.hypot(lead.pos.x - b.pos.x, lead.pos.z - b.pos.z);
     if (far > 13 || (!ai.goal && far > 6)) ai.goal = { x: lead.pos.x + ai.ox, z: lead.pos.z + ai.oz, follow: true };
     if (!ai.goal) return;
@@ -178,6 +189,39 @@ function think(b) {
     }
     ai.goal = ai.wander;
   }
+}
+
+function squadGoal(b) {
+  let best = null, bd = 80 * 80;
+  for (const o of G.actors) {
+    if (o === b || !o.down || !o.alive || !sameTeam(o, b)) continue;
+    const dd = o.pos.distanceToSquared(b.pos);
+    if (dd < bd) { bd = dd; best = o; }
+  }
+  if (best) return { x: best.pos.x, z: best.pos.z, squad: true, revive: best };
+  for (const c of getCards()) {
+    if (c.holder || !sameTeam(c.owner, b)) continue;
+    if (Math.hypot(c.x - b.pos.x, c.z - b.pos.z) < 160) return { x: c.x, z: c.z, squad: true };
+  }
+  if (heldCards(b).length) { const v = nearestVan(b); if (v) return { x: v.x, z: v.z, squad: true, van: v }; }
+  return null;
+}
+
+// Knocked: crawl toward the nearest teammate still standing.
+function crawl(b, dt) {
+  let best = null, bd = 1e18;
+  for (const o of G.actors) {
+    if (o === b || !o.alive || o.down || !sameTeam(o, b)) continue;
+    const dd = o.pos.distanceToSquared(b.pos);
+    if (dd < bd) { bd = dd; best = o; }
+  }
+  let wx = 0, wz = 0;
+  if (best && bd > 4) {
+    d.set(best.pos.x - b.pos.x, 0, best.pos.z - b.pos.z).normalize();
+    wx = d.x; wz = d.z; b.yaw = Math.atan2(-d.x, -d.z);
+  }
+  b.pitch = 0;
+  moveActor(b, wx, wz, false, dt);
 }
 
 function tryLoot(b, l) {
@@ -220,7 +264,8 @@ export function updateBot(b, dt) {
   b.bloom = Math.max(0, b.bloom - dt * 0.12);
   tickHeal(b, dt);
   // Teammates patch themselves up between fights.
-  if (b.mate && !ai.enemy && G.time - b.lastHit > 6) { b.hp = Math.min(100, b.hp + 4 * dt); b.sh = Math.min(50, Math.max(b.sh, b.sh + 3 * dt)); }
+  if (b.mate && !b.down && !ai.enemy && G.time - b.lastHit > 6) { b.hp = Math.min(100, b.hp + 4 * dt); b.sh = Math.min(50, Math.max(b.sh, b.sh + 3 * dt)); }
+  if (b.down) { crawl(b, dt); return; }
   ai.think -= dt;
   if (ai.think <= 0) { ai.think = rand(0.18, 0.32); think(b); }
 
@@ -258,10 +303,17 @@ export function updateBot(b, dt) {
       } else if (dist < 3.2) swing(b, eye, d);
     }
   } else if (ai.goal) {
+    const rv = ai.goal.revive;
+    if (rv) { ai.goal.x = rv.pos.x; ai.goal.z = rv.pos.z; if (!rv.down || !rv.alive) ai.goal = null; }
+  }
+  if (!(e && e.alive) && ai.goal) {
     d.set(ai.goal.x - b.pos.x, 0, ai.goal.z - b.pos.z);
     const dist = d.length();
-    if (dist > 0.6) { d.divideScalar(dist); wx = d.x; wz = d.z; b.yaw = Math.atan2(-d.x, -d.z); b.pitch = 0; }
-    if (ai.goal.loot && dist < 1.8) { tryLoot(b, ai.goal.loot); ai.goal = null; ai.think = 0; }
+    const stop = ai.goal.revive ? 1.5 : ai.goal.van ? 2.4 : 0.6;
+    if (dist > stop) { d.divideScalar(dist); wx = d.x; wz = d.z; b.yaw = Math.atan2(-d.x, -d.z); b.pitch = 0; }
+    else if (ai.goal.revive) { b.yaw = Math.atan2(-(ai.goal.x - b.pos.x), -(ai.goal.z - b.pos.z)); reviveTick(b, ai.goal.revive, dt); }
+    else if (ai.goal.van) { if (ai.goal.van.cd > 0 || !heldCards(b).length) ai.goal = null; else rebootTick(b, ai.goal.van, dt); }
+    if (ai.goal?.loot && dist < 1.8) { tryLoot(b, ai.goal.loot); ai.goal = null; ai.think = 0; }
     // Avoid wading into the sea unless the storm demands it.
     if (!ai.goal?.storm && height(b.pos.x + wx * 3, b.pos.z + wz * 3) < -1.2) { wx = -wx; wz = -wz; ai.wander = null; }
   }

@@ -186,3 +186,16 @@ body.spectating #bars, body.spectating #hotbar, body.spectating #mats, body.spec
 #squad div.dead { opacity: .45; border-color: #777; text-decoration: line-through; }
 #squad i { display: block; height: 5px; margin-top: 3px; background: rgba(0, 0, 0, .5); border-radius: 3px; overflow: hidden; }
 #squad i b { display: block; height: 100%; background: #5fd35a; }
+#squad div.down { border-color: #ff5a5a; background: rgba(90, 10, 10, .55); }
+#squad div.card { border-color: #9fe4ff; opacity: .8; }
+
+/* ---------- game cursor (lobby and menus) ---------- */
+:root {
+  --cur: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M4 3 L4 25 L10 19.5 L14.5 29 L19 27 L14.6 17.8 L22.5 17.5 Z' fill='%23000' opacity='.35' transform='translate%281.5 1.5%29'/%3E%3Cpath d='M4 3 L4 25 L10 19.5 L14.5 29 L19 27 L14.6 17.8 L22.5 17.5 Z' fill='%23ffd23f' stroke='%231b1f3a' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M6.5 8 L6.5 19' stroke='%23fff6c8' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 4 3, default;
+  --cur-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M4 3 L4 25 L10 19.5 L14.5 29 L19 27 L14.6 17.8 L22.5 17.5 Z' fill='%23000' opacity='.35' transform='translate%281.5 1.5%29'/%3E%3Cpath d='M4 3 L4 25 L10 19.5 L14.5 29 L19 27 L14.6 17.8 L22.5 17.5 Z' fill='%23ffffff' stroke='%23ff8a2a' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpath d='M6.5 8 L6.5 19' stroke='%23ffd23f' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 4 3, pointer;
+  --cur-grab: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='%23ffd23f' stroke='%231b1f3a' stroke-width='2'/%3E%3Cpath d='M3 16h5M24 16h5M9 12l-5 4 5 4M23 12l5 4-5 4' fill='none' stroke='%231b1f3a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 16 16, grab;
+}
+body.inLobby #view { cursor: var(--cur-grab); }
+#lobby, #lobby *, #end, #end *, #spec, #spec *, #paused { cursor: var(--cur); }
+#lobby button, #lobby .mode, #lobby .outfit, #lobby .skins button, #lobby .tab, #end button, #spec button, #paused { cursor: var(--cur-hand); }
+#lobby button:disabled { cursor: var(--cur); }

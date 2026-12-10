@@ -172,6 +172,7 @@ export class CharacterRenderer {
     const p = pose(a, time);
     Q.setFromAxisAngle(V.set(0, 1, 0), a.yaw);
     F.root.compose(a.pos, Q, ONE);
+    if (p.drop) F.root.multiply(tr(0, -p.drop, 0));
     if (p.body) F.root.multiply(tr(0, 0.95, 0)).multiply(rx(p.body)).multiply(tr(0, -0.95, 0));
     F.pelvis.copy(F.root).multiply(tr(0, 0.95 + p.bob, 0)).multiply(ry(p.hipTwist)).multiply(rz(p.hipSway));
     F.chest.copy(F.pelvis).multiply(tr(0, 0.1, 0)).multiply(rx(p.lean)).multiply(ry(p.twist));
@@ -286,6 +287,14 @@ function pose(a, time) {
   if (a.state === 'glide') {
     p.armL = arm(Math.PI - 0.25, 0.35, 0.1); p.armR = arm(Math.PI - 0.25, 0.35, 0.1);
     p.legL = leg(0.15 + Math.sin(time * 3) * 0.08, -0.25); p.legR = leg(0.1 - Math.sin(time * 3) * 0.08, -0.3);
+    return p;
+  }
+  if (a.down) {
+    // Knocked: on hands and knees, crawling.
+    const w = a.walk || 0, amt = Math.min(1, (a.moving || 0) / 1.5);
+    p.drop = 0.42; p.body = -0.95; p.headPitch = 0.75;
+    p.armL = arm(1.3 + Math.sin(w) * 0.35 * amt, 0.15, 0.2); p.armR = arm(1.3 - Math.sin(w) * 0.35 * amt, 0.15, 0.2);
+    p.legL = leg(0.9 - Math.sin(w) * 0.25 * amt, -1.5); p.legR = leg(0.9 + Math.sin(w) * 0.25 * amt, -1.5);
     return p;
   }
   if (a.emoteT > 0) return (EMOTE_POSE[a.emote] || dance)(p, time);

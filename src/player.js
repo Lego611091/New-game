@@ -12,6 +12,7 @@ import { buildSpec, canBuild, build, BUILD_TYPES } from './building.js';
 import { jumpFromBus } from './bus.js';
 import { sfx } from './audio.js';
 import { nearMachine, nearPinata, buy, offerText, openPinata } from './world/vending.js';
+import { downedMateNear, reviveTick, heldCards, vanNear, rebootTick } from './squad.js';
 
 const keys = new Set();
 const mouse = { left: false, right: false, dx: 0, dy: 0 };
@@ -94,7 +95,7 @@ function onKey(code) {
   if (code === 'Space' && p.state === 'ground' && !p.grounded && p.vel.y < -4 && p.pos.y - groundAt(p.pos.x, p.pos.z, p.pos.y) > 9) {
     p.state = 'glide'; p.vel.set(0, 0, 0); G.onToast('Glider deployed', 'loot'); return;
   }
-  if (p.state !== 'ground') return;
+  if (p.state !== 'ground' || p.down) return;
   const slot = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5, KeyF: 0, Digit0: 0 }[code];
   if (slot !== undefined) { ctl.buildType = -1; select(p, slot); return; }
   const bt = { KeyQ: 0, KeyC: 1, KeyV: 2, KeyZ: 0 }[code];
@@ -144,6 +145,7 @@ function findInteract(p) {
 }
 
 function interact(p) {
+  if (downedMateNear(p, 2.6) || (heldCards(p).length && vanNear(p, 3.6))) return;
   const t = findInteract(p);
   if (!t) return;
   if (t.chest) { openChest(t.chest, p); sfx.chest(); return; }
@@ -190,6 +192,11 @@ export function updatePlayer(dt, camera) {
   moveActor(p, wx, wz, keys.has('Space'), dt);
   if (p.fallDamage) { damageActor(p, p.fallDamage, null, false, 'fall'); p.fallDamage = 0; }
   if (p.state !== 'ground') { ctl.prompt = null; return; }
+  if (p.down) {
+    ctl.buildType = -1; ctl.ghost.hide(); p.ads = false; ctl.promptRarity = null;
+    ctl.prompt = `Knocked down! Crawl to cover. Teammates can revive you`;
+    return;
+  }
 
   p.fireCd -= dt; p.swapCd -= dt;
   if (p.swingT > 0) p.swingT -= dt;
@@ -240,6 +247,16 @@ export function updatePlayer(dt, camera) {
     if (Math.abs(l.pos.y - p.pos.y) > 1.5) return;
     removeLoot(l); giveItem(p, l.item); sfx.pickup();
   });
+  // Squad: hold E to revive a downed teammate, or to reboot at a van.
+  const dm = downedMateNear(p, 2.6);
+  const van = heldCards(p).length ? vanNear(p, 3.6) : null;
+  if (dm || van) {
+    const holding = keys.has('KeyE');
+    if (dm) ctl.prompt = holding ? `Reviving ${dm.name}… ${Math.round(reviveTick(p, dm, dt) * 100)}%` : `Hold E  Revive ${dm.name}`;
+    else ctl.prompt = holding ? `Rebooting… ${Math.round(rebootTick(p, van, dt) * 100)}%` : `Hold E  Reboot ${heldCards(p).map((c) => c.owner.name).join(', ')}`;
+    ctl.promptRarity = null;
+    return;
+  }
   const t = findInteract(p);
   if (t && t.machine) {
     const o = offerText(t.machine, p);

@@ -46,6 +46,7 @@ export function canBuild(a, spec, mat) {
 }
 
 export function build(a, spec, mat) {
+  if (a.down) return false;
   if (!canBuild(a, spec, mat)) return null;
   const p = placePiece({ ...spec, mat, built: true, owner: a });
   if (!p) return null;

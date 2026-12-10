@@ -40,6 +40,7 @@ function consume(a) {
 // Uses the selected throwable. dir: unit aim direction; for grenades it is
 // the launch direction.
 export function useThrowable(a, origin, dir, speed = GREN_SPEED) {
+  if (a.down) return;
   const it = a.item;
   if (!isThrowable(it) || a.fireCd > 0 || a.swapCd > 0) return false;
   ensureAssets();
