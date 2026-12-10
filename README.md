@@ -25,7 +25,13 @@ Play online: https://lego611091.github.io/New-game/ (built and deployed by
 | 1–5, F, wheel | Inventory slots, pickaxe |
 | Q / C / V | Build wall / floor / ramp (RMB cycles wood, brick, metal) |
 | E, R, G | Pick up or open, reload, drop |
-| B, M | Dance, full map |
+| T | Edit the wall you're looking at (door, window, half wall) or turn a ramp. Your own builds only. |
+| Space while falling | Redeploy the glider (from about 9 m up) |
+| Hold B | Emote wheel: move the mouse to pick, release |
+| E | Buy from a vending machine (price cycles wood/brick/metal), smash a piñata |
+| M | Full map |
+
+Items include grenades, campfires (heal nearby) and spike traps.
 
 ## Code layout
 
@@ -33,6 +39,9 @@ Play online: https://lego611091.github.io/New-game/ (built and deployed by
 src/
   main.js            renderer, scene, match flow, frame loop
   config.js          all tuning data: weapons, rarities, storm, materials
+  throwables.js      grenades, campfires, spike traps
+  world/vending.js   vending machines and piñatas
+  world/grass.js     swaying grass around the camera
   state.js           shared match state
   player.js          input, third-person camera, player actions
   bots.js            AI: drop, loot, storm rotation, combat, panic walls

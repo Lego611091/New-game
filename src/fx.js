@@ -56,6 +56,54 @@ export function muzzle(p, big = false) {
   f.m.material.rotation = Math.random() * 6.28;
 }
 
+// Chunks that fly off when something breaks: spinning boxes that fall and shrink.
+const DN = 260;
+let debrisMesh = null;
+const chunks = [];
+const dObj = new THREE.Object3D();
+function ensureDebris() {
+  if (debrisMesh) return;
+  debrisMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), DN);
+  debrisMesh.castShadow = true;
+  debrisMesh.frustumCulled = false;
+  for (let i = 0; i < DN; i++) { chunks.push({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), w: new THREE.Vector3(), s: 0 }); debrisMesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); debrisMesh.setColorAt(i, new THREE.Color(1, 1, 1)); }
+  scene.add(debrisMesh);
+}
+let di = 0;
+export function debris(center, color, n = 10, size = 0.35, spread = 1.5) {
+  ensureDebris();
+  const c = new THREE.Color(color);
+  for (let k = 0; k < n; k++) {
+    const q = chunks[di]; const i = di; di = (di + 1) % DN;
+    q.life = 1.4 + Math.random() * 0.8;
+    q.p.copy(center).add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.3) * spread, (Math.random() - 0.5) * spread));
+    q.v.set((Math.random() - 0.5) * 9, 3 + Math.random() * 6, (Math.random() - 0.5) * 9);
+    q.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+    q.w.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+    q.s = size * (0.5 + Math.random());
+    debrisMesh.setColorAt(i, c.clone().offsetHSL(0, 0, (Math.random() - 0.5) * 0.15));
+  }
+  debrisMesh.instanceColor.needsUpdate = true;
+}
+function updateDebris(dt) {
+  if (!debrisMesh) return;
+  let any = false;
+  for (let i = 0; i < DN; i++) {
+    const q = chunks[i];
+    if (q.life <= 0) continue;
+    any = true;
+    q.life -= dt;
+    q.v.y -= 18 * dt;
+    q.p.addScaledVector(q.v, dt);
+    q.r.addScaledVector(q.w, dt);
+    const s = q.life <= 0 ? 0 : q.s * Math.min(1, q.life * 2);
+    dObj.position.copy(q.p); dObj.rotation.set(q.r.x, q.r.y, q.r.z); dObj.scale.set(s, s * 0.6, s * 1.4);
+    dObj.updateMatrix();
+    debrisMesh.setMatrixAt(i, dObj.matrix);
+  }
+  if (any) debrisMesh.instanceMatrix.needsUpdate = true;
+}
+
 const tmpC = new THREE.Color();
 export function tracer(a, b, color = 0xfff0a0, life = 0.07) {
   const t = tracers[tri]; const i = tri; tri = (tri + 1) % TR;
@@ -84,6 +132,26 @@ export function explosion(p, r = 5) {
   for (let k = 0; k < 3; k++) muzzle(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random(), (Math.random() - 0.5) * 2)), true);
 }
 
+// Elimination: a big cartoon puff of smoke with sparkles.
+const puffs = [];
+export function poof(p) {
+  if (!dotTex) dotTex = softDot();
+  for (let k = 0; k < 9; k++) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTex, color: k % 3 ? 0xf2f0ff : 0xc9b6ff, transparent: true, depthWrite: false }));
+    m.position.copy(p).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.2));
+    scene.add(m);
+    puffs.push({ m, t: 0, life: 0.9 + Math.random() * 0.4, s: 1.2 + Math.random() * 0.8, vy: 0.8 + Math.random() });
+  }
+  burst(p, 0xb68cff, 20, 6, 5);
+  burst(p, 0xffffff, 14, 4, 4);
+}
+// Shield breaking: a ring of bright blue shards.
+export function shieldBreak(p) {
+  burst(p, 0x5ad1ff, 26, 7, 3);
+  burst(p, 0xd6f4ff, 12, 4, 2);
+  muzzle(p, true);
+}
+
 export function damageNumber(p, n, head, shield) {
   const el = document.createElement('div');
   el.className = 'dmg' + (head ? ' head' : '') + (shield ? ' shield' : '');
@@ -94,6 +162,16 @@ export function damageNumber(p, n, head, shield) {
 
 const v = new THREE.Vector3();
 export function updateFx(dt) {
+  updateDebris(dt);
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const q = puffs[i];
+    q.t += dt;
+    const f = q.t / q.life;
+    q.m.scale.setScalar(q.s * (0.6 + Math.sqrt(f) * 1.6));
+    q.m.position.y += q.vy * dt;
+    q.m.material.opacity = Math.max(0, 1 - f);
+    if (f >= 1) { scene.remove(q.m); q.m.material.dispose(); puffs.splice(i, 1); }
+  }
   for (const f of flashes) { if (f.t > 0) { f.t -= dt; if (f.t <= 0) f.m.visible = false; } }
   for (let i = 0; i < TR; i++) {
     const t = tracers[i];

@@ -3,22 +3,34 @@ import * as THREE from 'three';
 import { isThrowable, useThrowable } from './throwables.js';
 import { WEAPONS, PLAYER } from './config.js';
 import { G } from './state.js';
-import { moveActor } from './entities/actor.js';
+import { moveActor, groundAt } from './entities/actor.js';
 import { fire, swing, select, startReload, finishReload, startHeal, tickHeal, castRay, damageActor } from './combat.js';
 import { lootNear, removeLoot, giveItem, getChests, openChest, dropLoot, itemName } from './items.js';
-import { rayStructures } from './world/structures.js';
+import { rayStructures, editPiece, EDIT_ORDER, pieceCenter } from './world/structures.js';
 import { rayTerrain } from './world/terrain.js';
 import { buildSpec, canBuild, build, BUILD_TYPES } from './building.js';
 import { jumpFromBus } from './bus.js';
 import { sfx } from './audio.js';
+import { nearMachine, nearPinata, buy, offerText, openPinata } from './world/vending.js';
 
 const keys = new Set();
 const mouse = { left: false, right: false, dx: 0, dy: 0 };
 export const ctl = {
   buildType: -1, mat: 0, prompt: null, aimPoint: new THREE.Vector3(), mapOpen: false,
-  sens: 0.0022, locked: false, buildRepeat: 0, onMap: () => {},
+  sens: 0.0022, locked: false, buildRepeat: 0, onMap: () => {}, onWheel: () => {}, aimObj: null,
 };
 let canvas;
+// Emote wheel: hold B, move the mouse toward an emote, release.
+export const EMOTES = [
+  { id: 'dance', name: 'Groove', t: 6 },
+  { id: 'wave', name: 'Wave', t: 2.6 },
+  { id: 'cheer', name: 'Cheer', t: 3 },
+  { id: 'robot', name: 'Robot', t: 5 },
+];
+const wheel = { open: false, x: 0, y: 0, t: 0 };
+// Sectors clockwise from the top.
+function wheelSector() { const a = Math.atan2(wheel.x, -wheel.y); return ((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4; }
+const canEdit = (p, o) => o.kind === 'piece' && o.owner === p && (o.type === 'wall' || o.type === 'ramp') && pieceCenter(o).distanceTo(p.pos) < 7;
 
 export function initInput(cv) {
   canvas = cv;
@@ -28,7 +40,16 @@ export function initInput(cv) {
     onKey(e.code);
     if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
   });
-  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    if (e.code === 'KeyB' && wheel.open) {
+      wheel.open = false;
+      const p = G.player;
+      const pick = Math.hypot(wheel.x, wheel.y) > 40 ? wheelSector() : performance.now() - wheel.t < 350 ? 0 : -1;
+      ctl.onWheel(false, pick);
+      if (pick >= 0 && p && p.state === 'ground' && p.grounded) { p.emote = EMOTES[pick].id; p.emoteT = EMOTES[pick].t; ctl.buildType = -1; p.heal = null; }
+    }
+  });
   addEventListener('blur', () => { keys.clear(); mouse.left = mouse.right = false; });
   cv.addEventListener('mousedown', (e) => {
     if (!ctl.locked) { requestLock(); return; }
@@ -43,6 +64,12 @@ export function initInput(cv) {
   addEventListener('mousemove', (e) => {
     // Some browsers report a huge jump on the first locked move; ignore it.
     if (!(ctl.locked || ctl.fallback) || Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return;
+    if (wheel.open) {
+      wheel.x += e.movementX; wheel.y += e.movementY;
+      const l = Math.hypot(wheel.x, wheel.y); if (l > 120) { wheel.x *= 120 / l; wheel.y *= 120 / l; }
+      if (l > 40) ctl.onWheel(true, wheelSector());
+      return;
+    }
     mouse.dx += e.movementX; mouse.dy += e.movementY;
   });
   addEventListener('wheel', (e) => {
@@ -63,6 +90,10 @@ function onKey(code) {
   if (code === 'KeyM') { ctl.mapOpen = !ctl.mapOpen; ctl.onMap(ctl.mapOpen); return; }
   if (!p || G.phase === 'over' || G.phase === 'menu') return;
   if (code === 'Space' && p.state === 'bus' && G.bus.t > 1.5) { jumpFromBus(p); return; }
+  // Redeploy the glider when falling from high enough.
+  if (code === 'Space' && p.state === 'ground' && !p.grounded && p.vel.y < -4 && p.pos.y - groundAt(p.pos.x, p.pos.z, p.pos.y) > 9) {
+    p.state = 'glide'; p.vel.set(0, 0, 0); G.onToast('Glider deployed', 'loot'); return;
+  }
   if (p.state !== 'ground') return;
   const slot = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5, KeyF: 0, Digit0: 0 }[code];
   if (slot !== undefined) { ctl.buildType = -1; select(p, slot); return; }
@@ -71,7 +102,12 @@ function onKey(code) {
   if (code === 'KeyR') startReload(p);
   if (code === 'KeyE') interact(p);
   if (code === 'KeyG') dropSelected(p);
-  if (code === 'KeyB' && p.grounded) { p.emoteT = p.emoteT > 0 ? 0 : 6; ctl.buildType = -1; p.heal = null; }
+  if (code === 'KeyB' && p.grounded) { wheel.open = true; wheel.t = performance.now(); wheel.x = wheel.y = 0; ctl.onWheel(true, -1); }
+  if (code === 'KeyT' && ctl.aimObj && canEdit(p, ctl.aimObj)) {
+    const o = ctl.aimObj;
+    const next = o.type === 'ramp' ? null : EDIT_ORDER[(EDIT_ORDER.indexOf(o.edit || 'none') + 1) % EDIT_ORDER.length];
+    if (editPiece(o, next)) { sfx.build(); G.onToast(o.type === 'ramp' ? 'Ramp turned' : next === 'none' ? 'Wall reset' : `Edited: ${next === 'half' ? 'half wall' : next}`, 'loot'); }
+  }
 }
 
 function dropSelected(p) {
@@ -101,6 +137,9 @@ function findInteract(p) {
     const d = Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z);
     if (d < 2.8 && Math.abs(c.pos.y - p.pos.y) < 1.6 && d - 0.5 < bs) { bs = d - 0.5; best = { chest: c }; }
   }
+  const pin = nearPinata(p);
+  if (pin) return { pinata: pin };
+  if (!best) { const m = nearMachine(p); if (m) return { machine: m }; }
   return best;
 }
 
@@ -108,6 +147,8 @@ function interact(p) {
   const t = findInteract(p);
   if (!t) return;
   if (t.chest) { openChest(t.chest, p); sfx.chest(); return; }
+  if (t.pinata) { openPinata(t.pinata); sfx.chest(); return; }
+  if (t.machine) { if (buy(t.machine, p)) { sfx.chest(); G.onToast('Purchased!', 'loot'); } return; }
   const l = t.loot, it = l.item;
   if (it.kind === 'gun' && !p.slots.includes(null)) {
     const i = p.sel > 0 ? p.sel - 1 : 0;
@@ -162,6 +203,7 @@ export function updatePlayer(dt, camera) {
   camera.getWorldDirection(camDir);
   const hit = castRay(camera.position, camDir, 900, p);
   ctl.aimPoint.copy(hit.point);
+  ctl.aimObj = hit.obj && hit.t < 10 ? hit.obj : null;
   p.eye(origin);
   origin.x += Math.cos(p.yaw) * 0.25; origin.z -= Math.sin(p.yaw) * 0.25;
   aim.subVectors(ctl.aimPoint, origin);
@@ -199,8 +241,15 @@ export function updatePlayer(dt, camera) {
     removeLoot(l); giveItem(p, l.item); sfx.pickup();
   });
   const t = findInteract(p);
-  ctl.prompt = t ? (t.chest ? (t.chest.ammo ? 'Open ammo box' : 'Open chest') : (t.loot.item.kind === 'gun' && !p.slots.includes(null) ? 'Swap for ' : 'Pick up ') + itemName(t.loot.item)) : null;
-  ctl.promptRarity = t && t.loot ? t.loot.item : null;
+  if (t && t.machine) {
+    const o = offerText(t.machine, p);
+    ctl.prompt = o.text + (o.can ? '' : ' (not enough)');
+    ctl.promptRarity = { kind: 'gun', rarity: o.rarity };
+  } else {
+    ctl.prompt = t ? (t.pinata ? 'Smash piñata' : t.chest ? (t.chest.ammo ? 'Open ammo box' : 'Open chest') : (t.loot.item.kind === 'gun' && !p.slots.includes(null) ? 'Swap for ' : 'Pick up ') + itemName(t.loot.item)) : null;
+    ctl.promptRarity = t && t.loot ? t.loot.item : null;
+  }
+  if (!ctl.prompt && ctl.aimObj && canEdit(p, ctl.aimObj)) ctl.prompt = ctl.aimObj.type === 'ramp' ? 'T  Turn ramp' : 'T  Edit wall';
 }
 
 // ---------- camera ----------

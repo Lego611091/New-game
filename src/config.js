@@ -63,6 +63,7 @@ export const CONSUMABLES = [
   // Throwables: no use time, used with a click.
   { name: 'Grenade', rarity: 1, t: 0, max: 6, q: 3, weight: 4, throw: 'grenade' },
   { name: 'Campfire', rarity: 2, t: 0, max: 2, q: 1, weight: 2, throw: 'campfire' },
+  { name: 'Spike Trap', rarity: 2, t: 0, max: 3, q: 1, weight: 3, throw: 'trap' },
 ];
 
 export const MATS = [

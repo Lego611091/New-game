@@ -205,9 +205,13 @@ export function initStructures(scene) {
     cactus: new Pool(scene, new THREE.CylinderGeometry(0.32, 0.36, 1, 8).translate(0, 0.5, 0), flat(0x3f8f4a), 1800),
     rock: new Pool(scene, rockGeo, flat(0x9a9a92), 1100),
     car: new Pool(scene, carGeo, flat(0xffffff), 400),
+    vend: new Pool(scene, carGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), 60),
+    vendPanel: new Pool(scene, carGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), 60, false),
+    pinBody: new Pool(scene, new THREE.CylinderGeometry(0.5, 0.5, 1, 12), flat(0xffffff), 40),
+    pinCone: new Pool(scene, new THREE.ConeGeometry(0.5, 1, 10), flat(0xffffff), 300),
     carTop: new Pool(scene, carGeo, flat(0xffffff), 400),
   };
-  propPools.car.color(0, tmpCol.set(1, 1, 1));
+  for (const k of ['car', 'vend', 'vendPanel', 'pinBody', 'pinCone']) propPools[k].color(0, tmpCol.set(1, 1, 1));
   propPools.carTop.color(0, tmpCol.set(1, 1, 1));
 }
 
@@ -345,6 +349,7 @@ function tint(p) {
     if (p.col) tmpCol.copy(p.col).multiplyScalar(k); else tmpCol.setRGB(k, k, k);
   }
   piecePools[p.look].color(p.inst, tmpCol);
+  if (p.subs) for (const i of p.subs) piecePools[p.look].color(i, tmpCol);
 }
 
 export function removePiece(p) {
@@ -352,10 +357,69 @@ export function removePiece(p) {
   pieces.delete(p.key);
   removeFromCells(p);
   piecePools[p.look].release(p.inst);
+  if (p.subs) for (const i of p.subs) piecePools[p.look].release(i);
   p.dead = true;
+  breakHook(p);
   // A roof losing a piece takes its gable decoration with it.
   if (p.group && !p.group.dead) { p.group.dead = true; for (const [k, i] of p.group.gables) gablePools[k].release(i); }
 }
+
+// ---------- edits ----------
+// Wall edits cut a gap out of the wall; the wall becomes several boxes.
+// [along0, along1, up0, up1] as fractions of the wall.
+const WALL_EDITS = {
+  door: [[0, 1 / 3, 0, 1], [2 / 3, 1, 0, 1], [1 / 3, 2 / 3, 0.86, 1]],
+  window: [[0, 1 / 3, 0, 1], [2 / 3, 1, 0, 1], [1 / 3, 2 / 3, 0, 0.36], [1 / 3, 2 / 3, 0.68, 1]],
+  half: [[0, 1, 0, 0.5]],
+};
+export const EDIT_ORDER = ['none', 'door', 'window', 'half'];
+export const boxesOf = (p) => p.boxes || [p.box];
+
+function subBox(p, [a0, a1, f0, f1]) {
+  const b = p.box;
+  const y0 = b.y0 + f0 * H, y1 = b.y0 + f1 * H;
+  return p.axis === 'x'
+    ? { x0: b.x0, x1: b.x1, y0, y1, z0: b.z0 + a0 * W, z1: b.z0 + a1 * W }
+    : { x0: b.x0 + a0 * W, x1: b.x0 + a1 * W, y0, y1, z0: b.z0, z1: b.z1 };
+}
+function boxMatrix(b) {
+  tmpObj.rotation.set(0, 0, 0); tmpObj.rotation.order = 'XYZ';
+  tmpObj.position.set((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
+  tmpObj.scale.set(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0);
+  tmpObj.updateMatrix();
+  return tmpObj.matrix;
+}
+
+// Applies an edit: walls take a shape from EDIT_ORDER, ramps turn a quarter.
+export function editPiece(p, shape) {
+  if (p.dead || p.buildLeft > 0) return false;
+  const pool = piecePools[p.look];
+  if (p.type === 'ramp') {
+    p.dir = (p.dir + 1) % 4;
+    pool.set(p.inst, pieceMatrix(p));
+    return true;
+  }
+  if (p.type !== 'wall') return false;
+  if (p.subs) { for (const i of p.subs) pool.release(i); p.subs = null; }
+  p.edit = shape;
+  const spec = WALL_EDITS[shape];
+  if (!spec) { p.boxes = null; pool.set(p.inst, pieceMatrix(p)); tint(p); return true; }
+  p.boxes = spec.map((f) => subBox(p, f));
+  pool.set(p.inst, boxMatrix(p.boxes[0]));
+  p.subs = [];
+  for (let k = 1; k < p.boxes.length; k++) {
+    const i = pool.alloc();
+    if (i < 0) break;
+    pool.set(i, boxMatrix(p.boxes[k]));
+    p.subs.push(i);
+  }
+  tint(p);
+  return true;
+}
+
+// Called with each piece or prop as it breaks (for debris effects).
+let breakHook = () => {};
+export function onBreak(fn) { breakHook = fn; }
 
 // Advances in-progress builds: hp and size grow over the build time.
 const building = new Set();
@@ -426,6 +490,37 @@ export function addProp(kind, x, z, s, opt = {}) {
     const ri = propPools.rock.alloc();
     tmpObj.position.set(x, y + 0.3 * s, z); tmpObj.rotation.set(x * 3, z * 2, 0); tmpObj.scale.set(1.6 * s, 1.2 * s, 1.4 * s); tmpObj.updateMatrix();
     propPools.rock.set(ri, tmpObj.matrix); pr.insts.push(['rock', ri]);
+  } else if (kind === 'vending') {
+    // A tall machine with a glowing front panel showing the item on offer.
+    pr.r = 0.9; pr.h = 2.6; pr.maxHp = pr.hp = 1500; pr.mat = 2;
+    const yaw = opt.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const bi = propPools.vend.alloc(), pi = propPools.vendPanel.alloc();
+    tmpObj.rotation.set(0, yaw, 0);
+    tmpObj.position.set(x, y + 1.3, z); tmpObj.scale.set(1.5, 2.6, 1.1); tmpObj.updateMatrix();
+    propPools.vend.set(bi, tmpObj.matrix); propPools.vend.color(bi, tmpCol.set(0x2b3440));
+    tmpObj.position.set(x + fx * 0.56, y + 1.5, z + fz * 0.56); tmpObj.scale.set(1.15, 1.7, 0.02); tmpObj.updateMatrix();
+    propPools.vendPanel.set(pi, tmpObj.matrix); propPools.vendPanel.color(pi, tmpCol.set(0x3aa3ff));
+    pr.insts.push(['vend', bi], ['vendPanel', pi]);
+    pr.yaw = yaw;
+  } else if (kind === 'pinata') {
+    // A striped party piñata: round body with bright cone points.
+    pr.r = 0.9; pr.h = 2; pr.maxHp = pr.hp = 90; pr.mat = 0;
+    const cols = [0xff4f6d, 0xffd23f, 0x3ec9ff, 0x7bd45a, 0xb65cff, 0xff8f3a];
+    const bi = propPools.pinBody.alloc();
+    tmpObj.rotation.set(Math.PI / 2, x, 0);
+    tmpObj.position.set(x, y + 1.1, z); tmpObj.scale.set(1.3, 1.2, 1.3); tmpObj.updateMatrix();
+    propPools.pinBody.set(bi, tmpObj.matrix); propPools.pinBody.color(bi, tmpCol.set(0xffd23f));
+    pr.insts.push(['pinBody', bi]);
+    const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -0.6, 0.8], [0, -0.6, -0.8], [0.7, 0.7, 0], [-0.7, 0.7, 0]];
+    dirs.forEach(([dx, dy, dz], k) => {
+      const ci = propPools.pinCone.alloc();
+      const v = new THREE.Vector3(dx, dy, dz).normalize();
+      tmpObj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v);
+      tmpObj.position.set(x + v.x * 0.95, y + 1.1 + v.y * 0.95, z + v.z * 0.95); tmpObj.scale.set(0.55, 0.9, 0.55); tmpObj.updateMatrix();
+      propPools.pinCone.set(ci, tmpObj.matrix); propPools.pinCone.color(ci, tmpCol.set(cols[k % cols.length]));
+      pr.insts.push(['pinCone', ci]);
+    });
+    tmpObj.rotation.set(0, 0, 0);
   } else if (kind === 'car') {
     pr.r = 1.5; pr.h = 1.6; pr.maxHp = pr.hp = 400; pr.mat = 2;
     const yaw = opt.yaw || 0;
@@ -443,11 +538,16 @@ export function addProp(kind, x, z, s, opt = {}) {
   return pr;
 }
 
+export function colorPropPart(pr, key, color) {
+  for (const [k, i] of pr.insts) if (k === key) propPools[k].color(i, tmpCol.set(color));
+}
+
 export function damageProp(pr, dmg) {
   if (pr.dead) return false;
   pr.hp -= dmg;
   if (pr.hp <= 0) {
     pr.dead = true;
+    breakHook(pr);
     removeFromCells(pr);
     for (const [k, i] of pr.insts) propPools[k].release(i);
     return true;
@@ -456,7 +556,9 @@ export function damageProp(pr, dmg) {
 }
 
 export function clearWorld() {
+  const hook = breakHook; breakHook = () => {};
   for (const p of [...pieces.values()]) removePiece(p);
+  breakHook = hook;
   for (const pr of props) if (!pr.dead) { removeFromCells(pr); for (const [k, i] of pr.insts) propPools[k].release(i); }
   props.length = 0;
   building.clear();
@@ -512,15 +614,19 @@ export function collideCylinder(pos, r, y0, y1) {
   nearby(pos.x, pos.z, r + 1, (o) => {
     if (o.kind === 'piece') {
       if (o.type !== 'wall') return;
-      const b = o.box;
-      if (y1 <= b.y0 + 0.05 || y0 >= b.y1 - 0.05) return;
+      for (const b of boxesOf(o)) {
+      if (y1 <= b.y0 + 0.05 || y0 >= b.y1 - 0.05) continue;
+      // Door lintels: walls snap to build levels, so on a slope the ground can sit
+      // well above a wall's base. Let people duck under the top of a doorway.
+      if (o.boxes && b.y0 > y0 + 0.7) continue;
       const cx = Math.max(b.x0, Math.min(pos.x, b.x1)), cz = Math.max(b.z0, Math.min(pos.z, b.z1));
       const dx = pos.x - cx, dz = pos.z - cz, d2 = dx * dx + dz * dz;
-      if (d2 >= r * r) return;
+      if (d2 >= r * r) continue;
       hit = true;
       if (d2 > 1e-8) { const d = Math.sqrt(d2), push = r - d; pos.x += (dx / d) * push; pos.z += (dz / d) * push; }
       else if (o.axis === 'x') pos.x += pos.x < (b.x0 + b.x1) / 2 ? -(pos.x - b.x0 + r) : b.x1 - pos.x + r;
       else pos.z += pos.z < (b.z0 + b.z1) / 2 ? -(pos.z - b.z0 + r) : b.z1 - pos.z + r;
+      }
     } else {
       if (y0 > o.y + o.h || y1 < o.y - 1) return;
       const dx = pos.x - o.x, dz = pos.z - o.z, d = Math.hypot(dx, dz), m = r + o.r;
@@ -595,6 +701,7 @@ export function rayStructures(o, d, max, ignore = null) {
       let t;
       if (obj.kind === 'prop') t = rayProp(o, d, obj, bt);
       else if (obj.type === 'ramp') t = rayRamp(o, d, obj, bt);
+      else if (obj.boxes) { t = Infinity; for (const b of obj.boxes) t = Math.min(t, rayBox(o, d, b, bt)); }
       else t = rayBox(o, d, obj.box, bt);
       if (t < bt) { bt = t; best = obj; }
     }
@@ -645,8 +752,15 @@ export function pieceCenter(p) {
 }
 
 export function makeGhost(scene) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x5ab8ff, transparent: true, opacity: 0.38, depthWrite: false }));
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xbfe6ff }));
+  // Blueprint: a glowing blue grid.
+  const bp = makeTex((g) => {
+    g.fillStyle = 'rgba(90,184,255,0.35)'; g.fillRect(0, 0, TS, TS);
+    g.strokeStyle = 'rgba(220,240,255,0.9)'; g.lineWidth = 3;
+    for (let k = 0; k <= TS; k += TS / 4) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, TS); g.stroke(); g.beginPath(); g.moveTo(0, k); g.lineTo(TS, k); g.stroke(); }
+    g.lineWidth = 10; g.strokeRect(0, 0, TS, TS);
+  });
+  const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ map: bp, color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false }));
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xdff2ff, toneMapped: false }));
   m.add(edges);
   m.visible = false;
   scene.add(m);
@@ -657,7 +771,8 @@ export function makeGhost(scene) {
       p.box = pieceBox(p);
       m.matrixAutoUpdate = false;
       m.matrix.copy(pieceMatrix(p));
-      m.material.color.set(ok ? 0x5ab8ff : 0xff5a5a);
+      m.material.color.set(ok ? 0xffffff : 0xff6a6a);
+      m.material.opacity = 0.6 + Math.sin(performance.now() / 160) * 0.15;
       m.visible = true;
     },
     hide() { m.visible = false; },

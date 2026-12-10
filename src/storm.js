@@ -8,11 +8,36 @@ import { supplyChest } from './items.js';
 import { height } from './world/terrain.js';
 import { sfx } from './audio.js';
 
-let wall, tick = 0;
+let wall, tick = 0, stormTime;
 
 export function initStorm(scene) {
   const geo = new THREE.CylinderGeometry(1, 1, 3000, 96, 1, true);
-  const mat = new THREE.MeshBasicMaterial({ color: 0x8a3dff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
+  // Swirling storm clouds: layered moving noise in purples, with bright streaks.
+  stormTime = { value: 0 };
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false,
+    uniforms: { uT: stormTime, uR: { value: 400 } },
+    vertexShader: `varying vec2 vUv; varying float vY; varying float vD; uniform float uR;
+      void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.); vY = w.y; vD = distance(w.xz, cameraPosition.xz); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `varying vec2 vUv; varying float vY; varying float vD; uniform float uT; uniform float uR;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+        return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+      float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++){ s += a * n(p); p *= 2.03; a *= .5; } return s; }
+      void main(){
+        float around = vUv.x * max(8., uR / 6.);
+        vec2 p = vec2(around, vY / 24.);
+        float c = fbm(p + vec2(uT * .25, -uT * .35)) * .65 + fbm(p * 2.3 - vec2(uT * .5, uT * .2)) * .35;
+        vec3 deep = vec3(.32, .07, .62), mid = vec3(.62, .25, .98), hi = vec3(.93, .72, 1.);
+        vec3 col = mix(deep, mid, smoothstep(.3, .7, c));
+        float streak = smoothstep(.78, .9, fbm(vec2(around * .6, vY / 6. + uT * 1.7)));
+        col = mix(col, hi, streak * .8);
+        float fadeTop = 1. - smoothstep(60., 260., vY - cameraPosition.y * .5);
+        float far = 1. - smoothstep(180., 650., vD) * .85;
+        float a = (.35 + c * .35 + streak * .3) * (.12 + .88 * fadeTop) * far;
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
   wall = new THREE.Mesh(geo, mat);
   wall.position.y = 1450;
   wall.frustumCulled = false;
@@ -47,6 +72,8 @@ export function resetStorm() {
 
 export function updateStorm(dt) {
   const s = G.storm;
+  stormTime.value += dt;
+  wall.material.uniforms.uR.value = s.r;
   s.t -= dt;
   if (s.state === 'wait' && !s.revealed && s.phase === -1) {
     if (s.t <= 0) { s.revealed = true; s.phase = 0; s.state = 'wait'; s.t = STORM[0][0] * 0.6 * s.sc; G.onToast('The storm eye has formed', 'warn'); sfx.warn(); }

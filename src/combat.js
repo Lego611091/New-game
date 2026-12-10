@@ -5,7 +5,7 @@ import { G, aliveCount } from './state.js';
 import { rayStructures, damagePiece, damageProp, nearby, pieceCenter } from './world/structures.js';
 import { rayTerrain } from './world/terrain.js';
 import { dropLoot } from './items.js';
-import { tracer, burst, explosion, damageNumber, muzzle } from './fx.js';
+import { tracer, burst, explosion, damageNumber, muzzle, poof, shieldBreak } from './fx.js';
 import { sfx } from './audio.js';
 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
@@ -51,6 +51,8 @@ export function losClear(a, b) {
   return rayTerrain(a, v2, len - 0.5) === Infinity;
 }
 
+// Tracer colours by rarity: white, green, blue, purple, gold.
+const TRACER = [0xfff6d0, 0x9dff7a, 0x7fc8ff, 0xd9a0ff, 0xffd060];
 const HITCOLOR = [0xd8a868, 0xc0705f, 0xc7d0da];
 function hitObject(obj, dmg, point, attacker, harvest) {
   if (obj.kind === 'piece') {
@@ -71,6 +73,7 @@ export function damageActor(t, dmg, from, head, kind) {
   let shieldHit = false;
   if (kind !== 'storm' && t.sh > 0) {
     const s = Math.min(t.sh, dmg); t.sh -= s; dmg -= s; shieldHit = true;
+    if (t.sh <= 0 && (from?.isPlayer || t.isPlayer || G.player.pos.distanceTo(t.pos) < 60)) { shieldBreak(t.chest(v3)); if (from?.isPlayer || t.isPlayer) sfx.shieldBreak(); if (t.isPlayer) G.onShieldBreak?.(); }
     if (from && from.isPlayer) damageNumber(t.chest(v3), Math.round(s), head, true);
   }
   t.hp -= dmg;
@@ -94,7 +97,7 @@ export function kill(t, from, kind) {
   for (const k in t.ammo) if (t.ammo[k] > 0) dropLoot({ kind: 'ammo', a: k, n: t.ammo[k] }, x, y, z, 1.6);
   t.mats.forEach((n, m) => { if (n > 0) dropLoot({ kind: 'mat', m, n: Math.min(n, 300) }, x, y, z, 1.6); });
   t.slots = [null, null, null, null, null];
-  burst(v3.set(x, y + 1, z), 0x7fd4ff, 30, 5, 5);
+  poof(v3.set(x, y + 1, z));
   const killer = from && from !== t ? from : t.lastShooter && G.time - t.lastHit < 10 ? t.lastShooter : null;
   if (killer) killer.kills++;
   G.onKill(t, killer, kind);
@@ -172,7 +175,7 @@ function shootOnce(a, origin, aimDir, it, W) {
   for (let k = 0; k < n; k++) {
     jitter(aimDir, spread, dir);
     const hit = castRay(origin, dir, W.range, a);
-    if (dist < 300 || a.isPlayer) tracer(origin, hit.point, W.kind === 'sn' ? 0xfff6d0 : 0xffe08a, W.kind === 'sn' ? 0.25 : 0.06);
+    if (dist < 300 || a.isPlayer) tracer(v1.copy(origin).addScaledVector(dir, 0.8), hit.point, TRACER[it.rarity], W.kind === 'sn' ? 0.25 : 0.08);
     const per = base / n;
     const fall = hit.t < W.fall ? 1 : Math.max(0.5, 1 - ((hit.t - W.fall) / Math.max(1, W.range - W.fall)) * 0.6);
     if (hit.actor) damageActor(hit.actor, per * fall * (hit.head ? W.hs : 1), a, hit.head, 'gun');

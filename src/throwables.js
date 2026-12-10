@@ -3,15 +3,16 @@
 import * as THREE from 'three';
 import { CONSUMABLES } from './config.js';
 import { G } from './state.js';
-import { castRay, explode } from './combat.js';
+import { castRay, explode, damageActor } from './combat.js';
+import { groundAt } from './entities/actor.js';
 import { height } from './world/terrain.js';
 import { burst } from './fx.js';
 import { sfx } from './audio.js';
 
 const GRAV = 25, GREN_SPEED = 24;
-const grenades = [], fires = [];
+const grenades = [], fires = [], traps = [];
 const v = new THREE.Vector3(), d = new THREE.Vector3();
-let grenGeo, grenMat, logGeo, logMat, flameGeo, flameMat, emberMat;
+let grenGeo, grenMat, logGeo, logMat, flameGeo, flameMat, emberMat, plateGeo, plateMat, spikeGeo, spikeMat;
 
 function ensureAssets() {
   if (grenGeo) return;
@@ -22,6 +23,10 @@ function ensureAssets() {
   flameGeo = new THREE.ConeGeometry(0.32, 0.9, 7).translate(0, 0.45, 0);
   flameMat = new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.9, toneMapped: false });
   emberMat = new THREE.MeshBasicMaterial({ color: 0xffe08a, toneMapped: false });
+  plateGeo = new THREE.BoxGeometry(2.2, 0.08, 2.2);
+  plateMat = new THREE.MeshLambertMaterial({ color: 0x4a4f57 });
+  spikeGeo = new THREE.ConeGeometry(0.09, 0.6, 6).translate(0, 0.3, 0);
+  spikeMat = new THREE.MeshLambertMaterial({ color: 0xc9d1da });
 }
 
 export const isThrowable = (it) => it && it.kind === 'cons' && !!CONSUMABLES[it.c].throw;
@@ -48,6 +53,19 @@ export function useThrowable(a, origin, dir, speed = GREN_SPEED) {
     grenades.push(g);
     a.fireCd = 0.8;
     if (a.isPlayer) sfx.pickaxe();
+  } else if (kind === 'trap') {
+    const x = a.pos.x - Math.sin(a.yaw) * 2.2, z = a.pos.z - Math.cos(a.yaw) * 2.2;
+    const y = groundAt(x, z, a.pos.y + 1.2);
+    const grp = new THREE.Group();
+    grp.add(new THREE.Mesh(plateGeo, plateMat));
+    const spikes = new THREE.Group();
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const sp = new THREE.Mesh(spikeGeo, spikeMat); sp.position.set(i * 0.65, 0, j * 0.65); spikes.add(sp); }
+    spikes.scale.y = 0.05;
+    grp.add(spikes);
+    grp.position.set(x, y + 0.04, z);
+    G.scene.add(grp);
+    traps.push({ pos: new THREE.Vector3(x, y, z), owner: a, grp, spikes, fired: 0 });
+    a.fireCd = 0.5;
   } else if (kind === 'campfire') {
     const x = a.pos.x - Math.sin(a.yaw) * 1.6, z = a.pos.z - Math.cos(a.yaw) * 1.6;
     const y = Math.max(a.pos.y, height(x, z));
@@ -100,6 +118,24 @@ export function updateThrowables(dt) {
       grenades.splice(i, 1);
     }
   }
+  for (let i = traps.length - 1; i >= 0; i--) {
+    const t = traps[i];
+    if (t.fired) {
+      t.fired += dt;
+      t.spikes.scale.y = Math.min(1, t.fired * 12);
+      if (t.fired > 1.2) { G.scene.remove(t.grp); traps.splice(i, 1); }
+      continue;
+    }
+    for (const a of G.actors) {
+      if (!a.alive || a.state !== 'ground' || a === t.owner) continue;
+      if (Math.abs(a.pos.x - t.pos.x) < 1.2 && Math.abs(a.pos.z - t.pos.z) < 1.2 && Math.abs(a.pos.y - t.pos.y) < 1.2) {
+        t.fired = 0.001;
+        damageActor(a, 125, t.owner, false, 'trap');
+        if (a.isPlayer || t.owner.isPlayer) sfx.hit(true);
+        break;
+      }
+    }
+  }
   for (let i = fires.length - 1; i >= 0; i--) {
     const f = fires[i];
     f.t -= dt;
@@ -117,7 +153,8 @@ export function updateThrowables(dt) {
 export function clearThrowables() {
   for (const g of grenades) G.scene.remove(g.mesh);
   for (const f of fires) G.scene.remove(f.grp);
-  grenades.length = 0; fires.length = 0;
+  for (const t of traps) G.scene.remove(t.grp);
+  grenades.length = 0; fires.length = 0; traps.length = 0;
 }
 
 // Launch direction for a lob that lands about `dist` away.

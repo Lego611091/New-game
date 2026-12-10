@@ -47,7 +47,7 @@ function partDefs() {
     gunScope: { geo: new THREE.CylinderGeometry(0.5, 0.5, 1, 10).rotateX(Math.PI / 2), slot: 'gunDark' },
     gunGrip: { geo: box(), slot: 'gunDark', scale: [0.05, 0.14, 0.07] },
     pickHandle: { geo: new THREE.CylinderGeometry(0.018, 0.022, 0.8, 8), slot: 'wood' },
-    pickHead: { geo: new THREE.ConeGeometry(0.035, 0.5, 8).rotateZ(Math.PI / 2), slot: 'steel' },
+    pickHead: { geo: new THREE.ConeGeometry(0.045, 0.55, 8).rotateZ(Math.PI / 2), slot: 'accent' },
     glider: { geo: gliderGeo(), slot: 'accent', scale: [1, 1, 1] },
   };
 }
@@ -104,9 +104,11 @@ export class CharacterRenderer {
     this.pools = {};
     this.looks = [];
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.02 });
+    // The pickaxe head glows in the outfit's accent colour.
+    const glow = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     for (const k in this.defs) {
       const n = this.defs[k].pair ? cap * 2 : cap;
-      const m = new THREE.InstancedMesh(this.defs[k].geo, mat, n);
+      const m = new THREE.InstancedMesh(this.defs[k].geo, k === 'pickHead' ? glow : mat, n);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.castShadow = opt.shadows !== false && !['eye', 'pupil', 'brow', 'mouth', 'nose', 'ear'].includes(k);
       m.receiveShadow = !!opt.receive;
@@ -273,7 +275,7 @@ function pose(a, time) {
     p.legL = leg(0.15 + Math.sin(time * 3) * 0.08, -0.25); p.legR = leg(0.1 - Math.sin(time * 3) * 0.08, -0.3);
     return p;
   }
-  if (a.emoteT > 0) return dance(p, time);
+  if (a.emoteT > 0) return (EMOTE_POSE[a.emote] || dance)(p, time);
   const amt = Math.min(1, (a.moving || 0) / 5.5);
   const w = a.walk || 0;
   const air = a.state === 'ground' && a.grounded === false;
@@ -324,6 +326,35 @@ function dance(p, time) {
   p.legR = leg(Math.max(0, -s) * 0.5, -Math.max(0, -s) * 0.9);
   return p;
 }
+
+function wave(p, time) {
+  const s = Math.sin(time * 9);
+  p.bob = Math.sin(time * 3) * 0.01;
+  p.headYaw = 0.1; p.headPitch = -0.08; p.lean = -0.04;
+  p.armR = arm(2.75, 0.55 + s * 0.3, 0.5 + s * 0.35);
+  p.armL = arm(0.1, 0.1, 0.2);
+  p.legL = leg(0, -0.05); p.legR = leg(0, -0.05);
+  return p;
+}
+function cheer(p, time) {
+  const t = time * 5.5, j = Math.max(0, Math.sin(t));
+  p.bob = j * 0.22;
+  p.headPitch = -0.3;
+  p.armL = arm(2.9 + j * 0.2, 0.45, 0.25 + Math.sin(t * 2) * 0.2);
+  p.armR = arm(2.9 + j * 0.2, 0.45, 0.25 - Math.sin(t * 2) * 0.2);
+  p.legL = leg((1 - j) * 0.35, -(1 - j) * 0.7, 0.2); p.legR = leg((1 - j) * 0.35, -(1 - j) * 0.7, 0.2);
+  return p;
+}
+function robot(p, time) {
+  // Stepped, jerky movement: snap between poses.
+  const k = Math.floor(time * 3) % 4, f = [0, 1, 0, -1][k];
+  p.twist = f * 0.3; p.headYaw = -f * 0.5; p.bob = (k % 2) * -0.03;
+  p.armL = arm(1.45 + f * 0.4, 0.15, 1.57);
+  p.armR = arm(1.45 - f * 0.4, 0.15, 1.57);
+  p.legL = leg(f > 0 ? 0.3 : 0, f > 0 ? -0.6 : 0); p.legR = leg(f < 0 ? 0.3 : 0, f < 0 ? -0.6 : 0);
+  return p;
+}
+const EMOTE_POSE = { dance, wave, cheer, robot };
 
 // ---------- in-match wrapper ----------
 let world = null;

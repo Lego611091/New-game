@@ -52,6 +52,7 @@ const KIND_ICON = {
   cons: '<rect x="10" y="4" width="18" height="20" rx="4"/><path d="M17 8h4v5h5v4h-5v5h-4v-5h-5v-4h5z" fill="#fff"/>',
 };
 KIND_ICON.grenade = '<circle cx="20" cy="15" r="9"/><rect x="16" y="2" width="8" height="5" rx="1"/>';
+KIND_ICON.trap = '<rect x="6" y="18" width="28" height="5" rx="1"/><path d="M9 18l3-10 3 10zM18 18l3-12 3 12zM27 18l3-10 3 10z"/>';
 KIND_ICON.campfire = '<path d="M20 3c4 6 8 8 6 15a6 6 0 0 1-12 0c-1-5 3-7 6-15z" fill="#ffb347"/><rect x="8" y="20" width="24" height="4" rx="2"/>';
 const icon = (k, c = '#fff') => `<svg viewBox="0 0 40 26" fill="${c}">${KIND_ICON[k]}</svg>`;
 
@@ -109,7 +110,7 @@ export function updateHud(dt) {
   el.scope.classList.toggle('on', !!scoped);
   el.cross.style.display = building || scoped || p.state !== 'ground' ? 'none' : '';
   // Prompt and progress.
-  el.prompt.innerHTML = ctl.prompt ? `<kbd>E</kbd>${escapeHtml(ctl.prompt)}` : '';
+  el.prompt.innerHTML = !ctl.prompt ? '' : ctl.prompt.startsWith('T  ') ? `<kbd>T</kbd>${escapeHtml(ctl.prompt.slice(3))}` : `<kbd>E</kbd>${escapeHtml(ctl.prompt)}`;
   if (ctl.promptRarity && ctl.promptRarity.kind === 'gun') el.prompt.style.color = RARITY[ctl.promptRarity.rarity].color; else el.prompt.style.color = '';
   if (p.heal) {
     const C = CONSUMABLES[p.item.c];
@@ -140,7 +141,7 @@ export function hitMarker(head) { hitT = 0.15; el.hitm.className = head ? 'head'
 
 export function feed(victim, killer, kind) {
   const d = document.createElement('div');
-  const how = { storm: 'was lost to the storm', fall: 'fell to their death', blast: 'was blown up' }[kind];
+  const how = { storm: 'was lost to the storm', fall: 'fell to their death', blast: 'was blown up', trap: 'stepped on a trap' }[kind];
   if (killer) d.innerHTML = `<b>${escapeHtml(killer.name)}</b> eliminated ${escapeHtml(victim.name)}`;
   else d.textContent = `${victim.name} ${(how || 'was eliminated').replace(/^was /, victim.isPlayer ? 'were ' : 'was ').replace('their', victim.isPlayer ? 'your' : 'their')}`;
   if (killer?.isPlayer || victim.isPlayer) d.className = 'me';

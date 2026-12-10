@@ -7,6 +7,7 @@ import { POIS, distToRoad, distToRiver, biome, RIVER_W } from './pois.js';
 import { height, roadWaterPoints, SNOW_Y } from './terrain.js';
 import { placePiece, addProp, getPiece, removePiece, pieceKey, addGable, LOOK } from './structures.js';
 import { dropLoot, addChest, rollGun, rollCons, rollAmmo, ammoFor } from '../items.js';
+import { stockMachines, setPinatas } from './vending.js';
 
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const SIDING = [0xf6f1e7, 0xcfe2f1, 0xf5dcb3, 0xd6e9c6, 0xf2cbc2, 0xe4dcf2, 0xfff3c4, 0xc9ece6];
@@ -314,11 +315,43 @@ export function generateWorld() {
     spots.push({ x, y: height(x, z), z, t: rng(), wild: true });
   }
   void WATER_Y;
-  return { spots };
+  // A vending machine in most named places, standing in the open.
+  const machines = [];
+  for (const p of POIS) {
+    if (!['town', 'retail', 'gas', 'industrial', 'lake', 'suburb', 'castle', 'lodge'].includes(p.kind)) continue;
+    const y0 = p.base * LEVEL_H;
+    for (let tries = 0; tries < 60; tries++) {
+      const a = rng() * 6.283, rr = p.r * (0.25 + rng() * 0.5);
+      const x = p.x + Math.cos(a) * rr, z = p.z + Math.sin(a) * rr;
+      const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
+      if (!free(i, j, 1, 1) || Math.abs(height(x, z) - y0) > 0.8 || distToRoad(x, z) < 4) continue;
+      claim(i, j, 1, 1);
+      machines.push(addProp('vending', x, z, 1, { yaw: Math.atan2(x - p.x, z - p.z) }));
+      break;
+    }
+  }
+  return { spots, machines, free, claim };
 }
 
 // Rolls loot onto the spots. Called each match.
 export function spawnLoot(world) {
+  stockMachines(world.machines);
+  // A few piñatas in random places each match.
+  const pins = [];
+  const pool = POIS.filter((p) => p.base === 0);
+  for (let n = 0; n < 5; n++) {
+    const p = pool[(Math.random() * pool.length) | 0];
+    for (let tries = 0; tries < 40; tries++) {
+      const a = Math.random() * 6.283, rr = p.r * (0.3 + Math.random() * 0.8);
+      const x = p.x + Math.cos(a) * rr, z = p.z + Math.sin(a) * rr;
+      const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
+      if (!world.free(i, j, 1, 1) || height(x, z) < 0.5) continue;
+      world.claim(i, j, 1, 1);
+      pins.push(addProp('pinata', x, z, 1));
+      break;
+    }
+  }
+  setPinatas(pins);
   for (const s of world.spots) {
     const y = s.wild ? height(s.x, s.z) : s.y;
     const r = Math.random();

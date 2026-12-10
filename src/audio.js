@@ -50,6 +50,7 @@ export const sfx = {
   pickup() { tone(660, 0.06, 0.15, 'sine', 990); },
   boom(dist = 0) { const v = Math.max(0.05, 1 - dist / 300); noise(0.9, 400, 0.5, v); tone(60, 0.6, v * 0.6, 'sine', 30); },
   reload() { tone(300, 0.05, 0.12, 'square'); setTimeout(() => tone(420, 0.05, 0.12, 'square'), 120); },
+  shieldBreak() { tone(1800, 0.18, 0.18, 'triangle', 600); noise(0.15, 3000, 1, 0.12, 'highpass'); },
   heal() { tone(440, 0.25, 0.12, 'sine', 880); },
   elim() { tone(523, 0.12, 0.2, 'triangle'); setTimeout(() => tone(784, 0.2, 0.2, 'triangle'), 110); },
   storm() { noise(0.4, 300, 1, 0.15, 'bandpass'); },
