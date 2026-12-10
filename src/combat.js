@@ -1,7 +1,7 @@
 // Shooting, melee, damage, eliminations, rockets.
 import * as THREE from 'three';
 import { WEAPONS, CONSUMABLES } from './config.js';
-import { G, aliveCount } from './state.js';
+import { G, aliveCount, sameTeam } from './state.js';
 import { rayStructures, damagePiece, damageProp, nearby, pieceCenter } from './world/structures.js';
 import { rayTerrain } from './world/terrain.js';
 import { dropLoot } from './items.js';
@@ -70,6 +70,11 @@ function hitObject(obj, dmg, point, attacker, harvest) {
 export function damageActor(t, dmg, from, head, kind) {
   if (!t.alive || dmg <= 0) return;
   if (t.isPlayer && G.god) return;
+  // No friendly fire; bot damage scales with difficulty (and teammates hit harder).
+  if (from && from !== t && kind !== 'storm') {
+    if (sameTeam(from, t)) return;
+    if (from.dmgMul && (from.mate || t.team === G.player.team)) dmg *= from.dmgMul;
+  }
   let shieldHit = false;
   if (kind !== 'storm' && t.sh > 0) {
     const s = Math.min(t.sh, dmg); t.sh -= s; dmg -= s; shieldHit = true;

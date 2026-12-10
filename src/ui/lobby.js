@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { CharacterRenderer } from '../entities/characters.js';
 import { OUTFITS, SKIN_TONES, outfitById } from '../entities/outfits.js';
 import { escapeHtml } from './hud.js';
+import { G, saveSettings } from '../state.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'stormfall3d-look';
@@ -116,6 +117,18 @@ function bindUi() {
     for (const x of document.querySelectorAll('.skins button')) x.classList.toggle('on', x === b);
     saveLook();
   };
+  // Team and difficulty choices, saved between visits.
+  for (const box of document.querySelectorAll('.opts')) {
+    const key = box.dataset.key;
+    const mark = () => { for (const b of box.querySelectorAll('button')) b.classList.toggle('on', b.dataset.val === String(G.settings[key])); };
+    box.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      G.settings[key] = key === 'squad' ? b.dataset.val === 'true' : b.dataset.val;
+      saveSettings(); mark();
+    };
+    mark();
+  }
   $('emote').onclick = () => { dummy.emoteT = 5; };
   $('playBtn').onclick = startQueue;
   $('cancelBtn').onclick = stopQueue;
@@ -164,7 +177,7 @@ export function updateLobby(renderer, dt, time) {
     queue.t += dt;
     queue.n = Math.min(100, Math.floor(1 + queue.t * 34 + Math.sin(queue.t * 3) * 2));
     $('queueText').textContent = queue.n < 100 ? 'Finding a match' : 'Match found!';
-    $('queueCount').textContent = `${queue.n} / 100 players · ${mode === 'quick' ? 'Quick Storm' : 'Solo'}`;
+    $('queueCount').textContent = `${queue.n} / 100 players · ${mode === 'quick' ? 'Quick Storm' : 'Classic'} · ${G.settings.squad ? 'Squad' : 'Solo'}`;
     if (queue.t > 3.6) { const m = mode; stopQueue(); onPlayCb(m === 'quick'); return; }
   }
   if (drag === null) { spinVel *= 0.92; spin += spinVel; }

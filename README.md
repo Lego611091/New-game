@@ -16,6 +16,14 @@ npm run build    # writes dist/ (index.html, style.css, game.js)
 Play online: https://lego611091.github.io/New-game/ (built and deployed by
 `.github/workflows/pages.yml` on every push to `main`).
 
+## Teams and difficulty
+
+In the lobby's Play tab, pick **Solo** or **Squad** (you plus three bot
+teammates), and how sharp enemy bots are: **Easy** (default), **Normal** or
+**Hard**. Teammates jump when you jump, land beside you with a rare rifle and
+pump, follow you, go after whoever shoots you, and heal between fights. There
+is no friendly fire. Your squad wins if it is the last team standing.
+
 ## Graphics
 
 The lobby's **Graphics** button cycles Auto / Low / Medium / High. Auto starts

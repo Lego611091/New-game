@@ -1,7 +1,7 @@
 // Entry point: renderer, scene, match flow and the frame loop.
 import * as THREE from 'three';
 import { BOTS, MATS } from './config.js';
-import { G, aliveCount } from './state.js';
+import { G, aliveCount, teamsLeft } from './state.js';
 import { initTerrain, buildTerrain, updateWater, noReflect, setWaterSun, setWaterMirror } from './world/terrain.js';
 import { initSky, updateSky, SUN_DIR, FOG_BASE } from './sky.js';
 import { onGfxChange, cycleGfx, gfxChoice, watchFps } from './quality.js';
@@ -24,7 +24,7 @@ import { initGrass, updateGrass, resetGrass, setGrassRange } from './world/grass
 import { initLeaves, updateLeaves, setLeaves } from './world/leaves.js';
 import { leafTime } from './world/structures.js';
 import { initInput, requestLock, updatePlayer, updateCamera, ctl } from './player.js';
-import { initHud, updateHud, toast, feed, flashHurt, hitMarker, showHud, showMap } from './ui/hud.js';
+import { setupSquadHud, updateSquadHud, initHud, updateHud, toast, feed, flashHurt, hitMarker, showHud, showMap } from './ui/hud.js';
 import { initLobby, updateLobby, showLobby, getLook, setLobbyReady } from './ui/lobby.js';
 import { randomLook } from './entities/characters.js';
 
@@ -156,7 +156,17 @@ function startMatch(quick) {
   G.spectate = null;
   resetBus();
   resetStorm();
-  actors.forEach((a, i) => { a.reset(); assignLook(a, i, a.isPlayer ? getLook() : randomLook()); if (!a.isPlayer) initBot(a); });
+  // Teams: everyone alone, or you plus three bot teammates on team 0.
+  const squad = !!G.settings.squad;
+  actors.forEach((a, i) => {
+    a.reset();
+    a.team = squad && i <= 3 ? 0 : i;
+    a.mate = squad && i >= 1 && i <= 3;
+    assignLook(a, i, a.isPlayer ? getLook() : randomLook());
+    if (!a.isPlayer) initBot(a);
+  });
+  G.teamWon = false;
+  setupSquadHud();
   G.player.yaw = G.bus.yaw;
   G.phase = 'play';
   G.ended = false;
@@ -172,7 +182,12 @@ function startMatch(quick) {
 function onKill(victim, killer, kind) {
   feed(victim, killer, kind);
   if (killer && killer.isPlayer && !victim.isPlayer) { toast(`Eliminated ${victim.name}`, 'elim'); sfx.elim(); }
-  if (victim.isPlayer) { G.spectate = killer && killer.alive && killer !== victim ? killer : null; setTimeout(() => endMatch(false), 1600); }
+  if (victim.mate) toast(`${victim.name} is down`, 'warn');
+  if (victim.isPlayer) {
+    const mate = actors.find((a) => a.mate && a.alive);
+    G.spectate = mate || (killer && killer.alive && killer !== victim ? killer : null);
+    setTimeout(() => endMatch(false), 1600);
+  }
   else if (G.spectate === victim) setTimeout(() => { if (G.spectate === victim) pickSpectate(killer && killer.alive ? killer : null, 0); }, 1200);
 }
 
@@ -182,6 +197,9 @@ function pickSpectate(pref, dir) {
   const list = alive();
   if (!list.length) { G.spectate = null; return; }
   if (pref && pref.alive) { G.spectate = pref; return; }
+  // Watch your squad while any of them are alive.
+  const mate = list.find((a) => a.mate);
+  if (mate && !dir && !(G.spectate && G.spectate.alive && G.spectate.mate)) { G.spectate = mate; return; }
   const cur = G.spectate;
   let i = list.indexOf(cur);
   if (i < 0) {
@@ -205,7 +223,7 @@ function updateSpectate() {
   if (!t) return;
   $('specName').textContent = t.name;
   $('specInfo').textContent = `${Math.ceil(t.hp)} HP · ${Math.ceil(t.sh)} shield · ${t.kills} elim${t.kills === 1 ? '' : 's'} · ${aliveCount()} left`;
-  if (aliveCount() <= 1 && !G.winShown) {
+  if (teamsLeft().size <= 1 && !G.winShown && !G.teamWon) {
     G.winShown = true;
     toast(`${t.name} is the last one standing`, 'elim');
     setTimeout(showResults, 3500);
@@ -232,10 +250,11 @@ function endMatch(won) {
   try { rec = { ...rec, ...JSON.parse(localStorage.getItem('stormfall3d-rec') || '{}') }; } catch { /* storage unavailable */ }
   rec.games++; rec.kills += p.kills; if (won) rec.wins++; rec.best = Math.min(rec.best, place);
   try { localStorage.setItem('stormfall3d-rec', JSON.stringify(rec)); } catch { /* ignore */ }
-  $('endTitle').textContent = won ? 'Last One Standing!' : `#${place}`;
+  const squad = G.settings.squad;
+  $('endTitle').textContent = won ? (squad ? 'Squad Victory!' : 'Last One Standing!') : `#${place}`;
   $('endSub').textContent = won
-    ? `Last one standing with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`
-    : `You placed ${place} of 100 with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`;
+    ? `${squad ? 'Your squad won' : 'Last one standing'} with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`
+    : `You placed ${place} of 100 with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.` + (squad && actors.some((a) => a.mate && a.alive) ? ' Your squad is still fighting.' : '');
   document.exitPointerLock?.();
   if (won) showResults();
   else { G.phase = 'spectate'; G.winShown = false; pickSpectate(G.spectate, 0); toast('Spectating: ← → or click to switch players', 'warn'); }
@@ -285,6 +304,7 @@ function frame(now) {
   leafTime.value = now / 1000;
   if (G.phase !== 'menu') updateLeaves(camera, dt, now / 1000);
   updateHud(dt);
+  updateSquadHud(camera);
   // Sun shadows follow the camera's focus.
   const focus = p.state === 'bus' ? G.bus.pos : p.pos;
   updateSky(dayT(), focus, camera.position, dt);
@@ -314,7 +334,21 @@ export function step(dt) {
   updateThrowables(dt);
   updateStorm(dt);
   updateDrops(dt);
-  if (!G.ended && p().state !== 'dead' && aliveCount() === 1) endMatch(true);
+  const teams = teamsLeft();
+  if (teams.size === 1 && teams.has(p().team) && !G.teamWon && G.bus.done) {
+    G.teamWon = true;
+    if (p().state !== 'dead') endMatch(true);
+    else { // You fell but your squad finished it.
+      $('endTitle').textContent = 'Squad Victory!';
+      $('endSub').textContent = `Your squad won. You had ${p().kills} elimination${p().kills === 1 ? '' : 's'}.`;
+      toast('Your squad won!', 'elim');
+      saveWin();
+      setTimeout(showResults, 3000);
+    }
+  }
+}
+function saveWin() {
+  try { const r = JSON.parse(localStorage.getItem('stormfall3d-rec') || '{}'); r.wins = (r.wins || 0) + 1; r.best = 1; localStorage.setItem('stormfall3d-rec', JSON.stringify(r)); } catch { /* ignore */ }
 }
 const p = () => G.player;
 

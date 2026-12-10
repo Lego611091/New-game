@@ -1,4 +1,5 @@
 // DOM heads-up display, minimap and full map.
+import * as THREE from 'three';
 import { WEAPONS, CONSUMABLES, RARITY, MATS, AMMO, STORM, ISLAND_R, WORLD } from '../config.js';
 import { G, aliveCount } from '../state.js';
 import { ctl } from '../player.js';
@@ -158,6 +159,37 @@ const fmt = (t) => { t = Math.max(0, Math.ceil(t)); return `${(t / 60) | 0}:${St
 function shade(hex) { const n = parseInt(hex.slice(1), 16); const f = (v) => Math.round(v * 0.55); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
 export function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+// ---------- squad ----------
+const tagV = new THREE.Vector3();
+let tags = [], rows = [];
+export function setupSquadHud() {
+  const mates = G.actors.filter((a) => a.mate);
+  const box = document.getElementById('squad'), layer = document.getElementById('mateTags');
+  box.hidden = !mates.length;
+  box.innerHTML = mates.map((a) => `<div>${escapeHtml(a.name)}<i><b></b></i></div>`).join('');
+  layer.innerHTML = mates.map((a) => `<div class="mateTag">${escapeHtml(a.name)}<i><b></b></i></div>`).join('');
+  rows = mates.map((a, i) => ({ a, row: box.children[i], tag: layer.children[i] }));
+  tags = rows;
+}
+export function updateSquadHud(cam) {
+  if (!tags.length) return;
+  const W = innerWidth, H = innerHeight;
+  for (const { a, row, tag } of rows) {
+    const dead = a.state === 'dead';
+    row.classList.toggle('dead', dead);
+    row.lastChild.firstChild.style.width = Math.max(0, a.hp) + '%';
+    // Name tag over their head when on screen.
+    tagV.copy(a.pos); tagV.y += 2.25;
+    const show = !dead && a.state !== 'bus' && G.phase !== 'menu' && tagV.distanceTo(cam.position) < 220;
+    if (show) tagV.project(cam);
+    if (!show || tagV.z > 1) { tag.style.display = 'none'; continue; }
+    tag.style.display = '';
+    tag.style.left = ((tagV.x + 1) / 2 * W).toFixed(0) + 'px';
+    tag.style.top = ((1 - tagV.y) / 2 * H).toFixed(0) + 'px';
+    tag.lastChild.firstChild.style.width = Math.max(0, a.hp) + '%';
+  }
+}
+
 function drawMini() {
   const p = G.player, g = mini, W = 200, span = p.state === 'ground' ? 200 : 520;
   const cx = p.state === 'bus' ? G.bus.pos.x : p.pos.x, cz = p.state === 'bus' ? G.bus.pos.z : p.pos.z;
@@ -169,6 +201,7 @@ function drawMini() {
   stormOverlay(g, sx, sz, k, W);
   if (!G.bus.done) busLine(g, sx, sz);
   for (const d of G.drops) dot(g, sx(d.x), sz(d.z), 4, '#3f9fdc');
+  for (const a of G.actors) if (a.mate && a.alive) dot(g, sx(a.pos.x), sz(a.pos.z), 4, '#3fa9ff');
   arrow(g, W / 2, W / 2, p.yaw, 7);
 }
 
@@ -188,6 +221,7 @@ function drawBig() {
   for (const d of G.drops) dot(g, sx(d.x), sz(d.z), 6, '#3f9fdc');
   const p = G.player;
   const px = p.state === 'bus' ? G.bus.pos.x : p.pos.x, pz = p.state === 'bus' ? G.bus.pos.z : p.pos.z;
+  for (const a of G.actors) if (a.mate && a.alive) dot(g, sx(a.pos.x), sz(a.pos.z), 6, '#3fa9ff');
   arrow(g, sx(px), sz(pz), p.yaw, 11);
 }
 

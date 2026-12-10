@@ -1,7 +1,7 @@
 // Offline opponents: drop, loot, rotate with the storm, fight, wall off.
 import * as THREE from 'three';
 import { WEAPONS, ISLAND_R, CONSUMABLES } from './config.js';
-import { G } from './state.js';
+import { G, sameTeam } from './state.js';
 import { rand, weighted } from './rng.js';
 import { POIS } from './world/pois.js';
 import { isLand, height } from './world/terrain.js';
@@ -14,9 +14,20 @@ import { buildSpec, build } from './building.js';
 import { isThrowable, useThrowable, lobDir } from './throwables.js';
 
 const TIER_W = { S: 3.5, A: 3, B: 2.4, C: 2 };
+// How sharp enemy bots are at each difficulty; teammates use MATE.
+//   skill: aim error, react: seconds before first shot, sight: metres,
+//   build: chance to wall up when shot, dmg: damage against your team.
+const DIFF = {
+  easy: { skill: [0.45, 0.75], react: [1.4, 2.4], sight: 55, build: 0.2, dmg: 0.55, burst: [0.3, 0.7], rest: [0.8, 1.7] },
+  normal: { skill: [0.25, 0.45], react: [0.9, 1.7], sight: 75, build: 0.4, dmg: 0.8, burst: [0.4, 1], rest: [0.5, 1.3] },
+  hard: { skill: [0.1, 0.32], react: [0.6, 1.4], sight: 90, build: 0.55, dmg: 1, burst: [0.5, 1.2], rest: [0.4, 1.1] },
+};
+const MATE = { skill: [0, 0.05], react: [0.2, 0.4], sight: 110, build: 0.75, dmg: 1.3, burst: [0.9, 1.6], rest: [0.12, 0.35] };
 const eye = new THREE.Vector3(), tgt = new THREE.Vector3(), d = new THREE.Vector3();
 
 export function initBot(b) {
+  const cfg = b.mate ? MATE : DIFF[G.settings.diff] || DIFF.easy;
+  b.dmgMul = cfg.dmg;
   const p = Math.random() < 0.72 ? POIS[weighted(POIS.map((q) => TIER_W[q.tier]))] : null;
   let tx, tz;
   if (p) { const a = Math.random() * 6.28, r = Math.random() * p.r * 0.9; tx = p.x + Math.cos(a) * r; tz = p.z + Math.sin(a) * r; }
@@ -25,18 +36,31 @@ export function initBot(b) {
     dropX: tx, dropZ: tz,
     jumpAt: Math.max(0.03, Math.min(0.95, routeT(tx, tz) + rand(-0.12, 0.05))),
     think: rand(0, 0.3), goal: null, enemy: null, seen: 0,
-    skill: rand(0.1, 0.32), react: rand(0.6, 1.4), burst: 0, rest: 0, strafe: 1, strafeT: 0,
+    cfg, skill: rand(...cfg.skill), react: rand(...cfg.react), burst: 0, rest: 0, strafe: 1, strafeT: 0,
+    ox: rand(-5, 5), oz: rand(-5, 5), jumpDelay: rand(0.2, 1.2),
     stuck: 0, last: new THREE.Vector3(), buildCd: 0, wander: null, digT: 0,
   };
   b.onHurt = (from) => hurt(b, from);
 }
 
+// Teammates land ready to fight: a rare rifle and pump, ammo, mats, shield.
+const wi = (name) => WEAPONS.findIndex((w) => w.name === name);
+function loadout(b) {
+  for (const [name, r] of [['Assault Rifle', 2], ['Pump Shotgun', 2]]) {
+    const w = wi(name), i = b.slots.indexOf(null);
+    if (w >= 0 && i >= 0) b.slots[i] = { kind: 'gun', w, rarity: r, mag: WEAPONS[w].mag };
+  }
+  b.ammo.M += 150; b.ammo.S += 30;
+  b.mats = [Math.max(b.mats[0], 150), Math.max(b.mats[1], 100), Math.max(b.mats[2], 50)];
+  b.sh = Math.max(b.sh, 50);
+}
+
 function hurt(b, from) {
   const ai = b.ai;
-  if (!from || from === b) return;
+  if (!from || from === b || sameTeam(from, b)) return;
   if (!ai.enemy || !ai.enemy.alive) { ai.enemy = from; ai.seen = G.time; }
   // Panic wall toward the shooter.
-  if (ai.buildCd <= 0 && b.mats.some((m) => m >= 10) && Math.random() < 0.55 && b.state === 'ground') {
+  if (ai.buildCd <= 0 && b.mats.some((m) => m >= 10) && Math.random() < ai.cfg.build && b.state === 'ground') {
     const yaw = Math.atan2(-(from.pos.x - b.pos.x), -(from.pos.z - b.pos.z));
     const mat = b.mats[1] >= 10 ? 1 : b.mats[0] >= 10 ? 0 : 2;
     build(b, buildSpec({ pos: b.pos, yaw, pitch: 0 }, 'wall'), mat);
@@ -68,7 +92,11 @@ function think(b) {
   // Enemy: keep the current one while visible, otherwise look for the nearest.
   const hasGun = b.slots.some((x) => x && x.kind === 'gun' && (x.mag > 0 || b.ammo[WEAPONS[x.w].ammo] > 0));
   const landed = G.time - (b.landedAt ?? G.time);
-  const sight = hasGun ? (landed < 20 ? 45 : 90) : 0;
+  const sight = hasGun ? (landed < 20 ? Math.min(45, ai.cfg.sight) : ai.cfg.sight) : 0;
+  const lead = b.mate && G.player.alive ? G.player : null;
+  // Teammates go after whoever is shooting at you.
+  if (lead && lead.lastShooter && lead.lastShooter.alive && G.time - lead.lastHit < 5 && !sameTeam(lead.lastShooter, b) &&
+    lead.lastShooter.pos.distanceTo(b.pos) < sight && ai.enemy !== lead.lastShooter) { ai.enemy = lead.lastShooter; ai.seen = G.time; ai.acquired = G.time; }
   if (ai.enemy && (!ai.enemy.alive || ai.enemy.pos.distanceTo(b.pos) > Math.max(sight * 1.3, hasGun ? 0 : 6))) ai.enemy = null;
   if (ai.enemy && !hasGun && ai.enemy.item?.kind === 'gun' && ai.enemy.pos.distanceTo(b.pos) > 3) ai.enemy = null;
   if (ai.enemy && !losClear(eye, ai.enemy.chest(tgt))) { if (G.time - ai.seen > 3) ai.enemy = null; }
@@ -76,7 +104,7 @@ function think(b) {
   if (!ai.enemy) {
     let best = null, bd = sight * sight;
     for (const o of G.actors) {
-      if (o === b || !o.alive || o.state !== 'ground') continue;
+      if (o === b || !o.alive || o.state !== 'ground' || sameTeam(o, b)) continue;
       const dd = o.pos.distanceToSquared(b.pos);
       if (dd < bd && losClear(eye, o.chest(tgt))) { bd = dd; best = o; }
     }
@@ -118,6 +146,7 @@ function think(b) {
     let best = null, bd = 1e9;
     lootNear(b.pos.x, b.pos.z, 40, (l, dist) => {
       if (Math.abs(l.pos.y - b.pos.y) > 2.5) return;
+      if (lead && Math.hypot(l.pos.x - lead.pos.x, l.pos.z - lead.pos.z) > 40) return;
       const it = l.item;
       let want = it.kind === 'mat' ? 0.5 : it.kind === 'ammo' ? (hasGun ? 0.6 : 2) : it.kind === 'gun' ? (guns < 3 && free ? 3 : 0) : free ? 1 : 0;
       if (!want) return;
@@ -126,10 +155,17 @@ function think(b) {
     });
     for (const c of getChests()) {
       if (c.open || Math.abs(c.pos.y - b.pos.y) > 2.5) continue;
+      if (lead && Math.hypot(c.pos.x - lead.pos.x, c.pos.z - lead.pos.z) > 40) continue;
       const dist = Math.hypot(c.pos.x - b.pos.x, c.pos.z - b.pos.z);
       if (dist < 35 && dist / 3 < bd) { bd = dist / 3; best = c; }
     }
     if (best) ai.goal = { x: best.pos.x, z: best.pos.z, loot: best };
+  }
+  // Stay with the leader: catch up when far, otherwise hover nearby.
+  if (lead && !ai.enemy && !(ai.goal && ai.goal.storm)) {
+    const far = Math.hypot(lead.pos.x - b.pos.x, lead.pos.z - b.pos.z);
+    if (far > 13 || (!ai.goal && far > 6)) ai.goal = { x: lead.pos.x + ai.ox, z: lead.pos.z + ai.oz, follow: true };
+    if (!ai.goal) return;
   }
   if (!ai.goal && !ai.enemy) {
     if (!ai.wander || Math.hypot(ai.wander.x - b.pos.x, ai.wander.z - b.pos.z) < 4 || Math.random() < 0.02) {
@@ -158,16 +194,24 @@ export function updateBot(b, dt) {
   if (b.state === 'dead') return;
   if (b.state === 'bus') {
     const f = G.bus.t / G.bus.time;
+    if (b.mate) {
+      // Jump right after you do.
+      if (G.player.state !== 'bus') { ai.jumpDelay -= dt; if (ai.jumpDelay <= 0) jumpFromBus(b); }
+      else if (G.bus.done) jumpFromBus(b);
+      return;
+    }
     if (f >= ai.jumpAt || G.bus.done) jumpFromBus(b);
     return;
   }
   if (b.state === 'sky' || b.state === 'glide') {
+    // Teammates steer to land next to you.
+    if (b.mate && G.player.state !== 'bus' && G.player.state !== 'dead') { ai.dropX = G.player.pos.x + ai.ox; ai.dropZ = G.player.pos.z + ai.oz; }
     d.set(ai.dropX - b.pos.x, 0, ai.dropZ - b.pos.z);
     const len = d.length();
     if (len > 1) d.divideScalar(len); else d.set(0, 0, 0);
     b.yaw = Math.atan2(-d.x, -d.z);
     moveActor(b, d.x * Math.min(1, len / 10), d.z * Math.min(1, len / 10), false, dt);
-    if (b.state === 'ground') b.landedAt = G.time;
+    if (b.state === 'ground') { b.landedAt = G.time; if (b.mate) loadout(b); }
     return;
   }
   b.fireCd -= dt; b.swapCd -= dt; ai.buildCd -= dt;
@@ -175,6 +219,8 @@ export function updateBot(b, dt) {
   if (b.reloadT > 0) { b.reloadT -= dt; if (b.reloadT <= 0) { b.reloadT = 0; finishReload(b); } }
   b.bloom = Math.max(0, b.bloom - dt * 0.12);
   tickHeal(b, dt);
+  // Teammates patch themselves up between fights.
+  if (b.mate && !ai.enemy && G.time - b.lastHit > 6) { b.hp = Math.min(100, b.hp + 4 * dt); b.sh = Math.min(50, Math.max(b.sh, b.sh + 3 * dt)); }
   ai.think -= dt;
   if (ai.think <= 0) { ai.think = rand(0.18, 0.32); think(b); }
 
@@ -201,7 +247,7 @@ export function updateBot(b, dt) {
         if (dist < W.range) {
           // Fire in bursts with pauses, like someone re-acquiring a target.
           ai.burst -= dt;
-          if (ai.burst <= -ai.rest) { ai.burst = rand(0.5, 1.2); ai.rest = rand(0.4, 1.1); }
+          if (ai.burst <= -ai.rest) { ai.burst = rand(...ai.cfg.burst); ai.rest = rand(...ai.cfg.rest); }
           const err = (0.03 + ai.skill * 0.12) * (1 + Math.min(1, e.moving / 6)) * (dist > 40 ? 1.3 : 1);
           tgt.x += (Math.random() - 0.5) * 2 * err * dist; tgt.y += (Math.random() - 0.4) * 2 * err * dist; tgt.z += (Math.random() - 0.5) * 2 * err * dist;
           d.subVectors(tgt, eye).normalize();

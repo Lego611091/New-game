@@ -37,6 +37,8 @@
   <div id="ammo"></div>
   <div id="mats"></div>
   <div id="hint"></div>
+  <div id="mateTags"></div>
+  <div id="squad" hidden></div>
   <div id="dmgnums"></div>
 </div>
 
@@ -59,9 +61,13 @@
 
   <section class="panel" id="tab-play">
     <h3>Mode</h3>
-    <div class="mode on" data-mode="classic"><b>Solo</b><span>100 players · full storm</span></div>
+    <div class="mode on" data-mode="classic"><b>Classic</b><span>100 players · full storm</span></div>
     <div class="mode" data-mode="quick"><b>Quick Storm</b><span>100 players · faster circles, about 8 minutes</span></div>
-    <p class="note">The other 99 players are computer opponents.</p>
+    <h3>Team</h3>
+    <div class="opts" data-key="squad"><button data-val="false">Solo</button><button data-val="true">Squad (you + 3 bots)</button></div>
+    <h3>Enemy bots</h3>
+    <div class="opts" data-key="diff"><button data-val="easy">Easy</button><button data-val="normal">Normal</button><button data-val="hard">Hard</button></div>
+    <p class="note">Everyone else is a computer player. In a squad, your three teammates are skilled bots who follow you and fight with you.</p>
   </section>
 
   <section class="panel wide" id="tab-locker" hidden>
