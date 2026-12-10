@@ -1,7 +1,7 @@
 // DOM heads-up display, minimap and full map.
 import * as THREE from 'three';
 import { WEAPONS, CONSUMABLES, RARITY, MATS, AMMO, STORM, ISLAND_R, WORLD } from '../config.js';
-import { G, aliveCount } from '../state.js';
+import { G, aliveCount, teamed } from '../state.js';
 import { getVans, getCards } from '../squad.js';
 import { ctl } from '../player.js';
 import { POIS } from '../world/pois.js';
@@ -211,7 +211,7 @@ export function updateSquadHud(cam) {
 
 // Reboot vans (blue squares), reboot cards, and teammates (red when down).
 function squadMarks(g, sx, sz, k) {
-  if (!G.settings.squad) return;
+  if (!teamed()) return;
   for (const v of getVans()) {
     g.fillStyle = v.cd > 0 ? '#556' : '#2b78d6'; g.strokeStyle = '#fff'; g.lineWidth = 1.5;
     g.fillRect(sx(v.x) - 4 * k, sz(v.z) - 3 * k, 8 * k, 6 * k); g.strokeRect(sx(v.x) - 4 * k, sz(v.z) - 3 * k, 8 * k, 6 * k);

@@ -1,7 +1,7 @@
 // Offline opponents: drop, loot, rotate with the storm, fight, wall off.
 import * as THREE from 'three';
 import { WEAPONS, ISLAND_R, CONSUMABLES } from './config.js';
-import { G, sameTeam } from './state.js';
+import { G, sameTeam, teamed, teamSize } from './state.js';
 import { getCards, heldCards, nearestVan, reviveTick, rebootTick } from './squad.js';
 import { rand, weighted } from './rng.js';
 import { POIS } from './world/pois.js';
@@ -41,6 +41,13 @@ export function initBot(b) {
     ox: rand(-5, 5), oz: rand(-5, 5), jumpDelay: rand(0.2, 1.2),
     stuck: 0, last: new THREE.Vector3(), buildCd: 0, wander: null, digT: 0,
   };
+  // Enemy teams drop together: everyone copies their team leader's spot.
+  const L = !b.mate && G.actors[b.team * teamSize()];
+  if (L && L !== b && L.ai) {
+    const x = L.ai.dropX + b.ai.ox * 1.5, z = L.ai.dropZ + b.ai.oz * 1.5, land = isLand(x, z);
+    b.ai.dropX = land ? x : L.ai.dropX; b.ai.dropZ = land ? z : L.ai.dropZ;
+    b.ai.jumpAt = Math.min(0.97, L.ai.jumpAt + rand(0.005, 0.02));
+  }
   b.onHurt = (from) => hurt(b, from);
 }
 
@@ -94,7 +101,7 @@ function think(b) {
   const hasGun = b.slots.some((x) => x && x.kind === 'gun' && (x.mag > 0 || b.ammo[WEAPONS[x.w].ammo] > 0));
   const landed = G.time - (b.landedAt ?? G.time);
   const sight = hasGun ? (landed < 20 ? Math.min(45, ai.cfg.sight) : ai.cfg.sight) : 0;
-  const lead = b.mate && G.player.alive ? G.player : null;
+  const lead = leaderOf(b);
   // Teammates go after whoever is shooting at you.
   if (lead && lead.lastShooter && lead.lastShooter.alive && G.time - lead.lastHit < 5 && !sameTeam(lead.lastShooter, b) &&
     lead.lastShooter.pos.distanceTo(b.pos) < sight && ai.enemy !== lead.lastShooter) { ai.enemy = lead.lastShooter; ai.seen = G.time; ai.acquired = G.time; }
@@ -143,11 +150,11 @@ function think(b) {
   }
   // Squad jobs come before looting: revive, grab reboot cards, reboot.
   // Reviving someone close by even beats running from the storm.
-  if (ai.goal && ai.goal.storm && G.settings.squad) {
+  if (ai.goal && ai.goal.storm && teamed()) {
     const sq = squadGoal(b);
     if (sq && sq.revive && sq.revive.pos.distanceTo(b.pos) < 25) { ai.goal = sq; ai.enemy = null; }
   }
-  if (!ai.goal && G.settings.squad && (!ai.enemy || ai.enemy.pos.distanceTo(b.pos) > 30)) {
+  if (!ai.goal && teamed() && (!ai.enemy || ai.enemy.pos.distanceTo(b.pos) > 30)) {
     const sq = squadGoal(b);
     if (sq) { ai.goal = sq; ai.enemy = null; }
   }
@@ -156,7 +163,7 @@ function think(b) {
     const free = b.slots.includes(null);
     let best = null, bd = 1e9;
     lootNear(b.pos.x, b.pos.z, 40, (l, dist) => {
-      if (Math.abs(l.pos.y - b.pos.y) > 2.5) return;
+      if (Math.abs(l.pos.y - b.pos.y) > 2.5 || l.skipUntil > G.time) return;
       if (lead && Math.hypot(l.pos.x - lead.pos.x, l.pos.z - lead.pos.z) > 40) return;
       const it = l.item;
       let want = it.kind === 'mat' ? 0.5 : it.kind === 'ammo' ? (hasGun ? 0.6 : 2) : it.kind === 'gun' ? (guns < 3 && free ? 3 : 0) : free ? 1 : 0;
@@ -165,7 +172,7 @@ function think(b) {
       if (sc < bd) { bd = sc; best = l; }
     });
     for (const c of getChests()) {
-      if (c.open || Math.abs(c.pos.y - b.pos.y) > 2.5) continue;
+      if (c.open || Math.abs(c.pos.y - b.pos.y) > 2.5 || c.skipUntil > G.time) continue;
       if (lead && Math.hypot(c.pos.x - lead.pos.x, c.pos.z - lead.pos.z) > 40) continue;
       const dist = Math.hypot(c.pos.x - b.pos.x, c.pos.z - b.pos.z);
       if (dist < 35 && dist / 3 < bd) { bd = dist / 3; best = c; }
@@ -175,7 +182,8 @@ function think(b) {
   // Stay with the leader: catch up when far, otherwise hover nearby.
   if (lead && !ai.enemy && !(ai.goal && (ai.goal.storm || ai.goal.squad))) {
     const far = Math.hypot(lead.pos.x - b.pos.x, lead.pos.z - b.pos.z);
-    if (far > 13 || (!ai.goal && far > 6)) ai.goal = { x: lead.pos.x + ai.ox, z: lead.pos.z + ai.oz, follow: true };
+    const near = b.mate ? 13 : 24;
+    if (far > near || (!ai.goal && far > near * 0.5)) ai.goal = { x: lead.pos.x + ai.ox, z: lead.pos.z + ai.oz, follow: true };
     if (!ai.goal) return;
   }
   if (!ai.goal && !ai.enemy) {
@@ -189,6 +197,18 @@ function think(b) {
     }
     ai.goal = ai.wander;
   }
+}
+
+// Who a bot sticks with: you for your teammates; for enemy teams, the
+// first teammate still standing (the leader follows nobody).
+function leaderOf(b) {
+  if (b.mate) return G.player.alive && !G.player.down ? G.player : null;
+  if (!teamed()) return null;
+  for (const o of G.actors) {
+    if (o.team !== b.team || !o.alive || o.down) continue;
+    return o === b ? null : o;
+  }
+  return null;
 }
 
 function squadGoal(b) {
@@ -235,7 +255,7 @@ function tryLoot(b, l) {
 
 export function updateBot(b, dt) {
   const ai = b.ai;
-  if (b.state === 'dead') return;
+  if (b.state === 'dead' || b.frozen) return;
   if (b.state === 'bus') {
     const f = G.bus.t / G.bus.time;
     if (b.mate) {
@@ -320,7 +340,13 @@ export function updateBot(b, dt) {
   // Pick up ammo and mats walked over.
   lootNear(b.pos.x, b.pos.z, 1.4, (l) => { if (l.item.kind === 'ammo' || l.item.kind === 'mat') { removeLoot(l); giveItem(b, l.item); } });
 
-  // Stuck: dig through with the pickaxe, or hop.
+  // Detour: after hitting a cliff, walk at an angle for a moment.
+  if (ai.detour > 0) {
+    ai.detour -= dt;
+    const c = Math.cos(1.1 * ai.side), sn = Math.sin(1.1 * ai.side);
+    [wx, wz] = [wx * c - wz * sn, wx * sn + wz * c];
+  }
+  // Stuck: dig through with the pickaxe, or hop, or go around.
   const want = Math.hypot(wx, wz) > 0.3;
   if (want && b.moving < 1) ai.stuck += dt; else ai.stuck = Math.max(0, ai.stuck - dt * 2);
   if (ai.stuck > 0.6) {
@@ -328,8 +354,12 @@ export function updateBot(b, dt) {
     d.set(wx, 0, wz).normalize();
     const hit = rayStructures(eye, d, 2.2);
     if (hit) { if (b.sel !== 0) select(b, 0); b.yaw = Math.atan2(-d.x, -d.z); swing(b, eye, d, true); }
+    else if (ai.stuck > 1.2 && !(ai.detour > 0)) { ai.detour = rand(1.2, 2.2); ai.side = ai.side === 1 ? -1 : 1; }
     else jump = true;
-    if (ai.stuck > 4) { ai.wander = null; ai.goal = null; ai.stuck = 0; }
+    if (ai.stuck > 4) {
+      if (ai.goal?.loot) ai.goal.loot.skipUntil = G.time + 40; // give up on it for a while
+      ai.wander = null; ai.goal = null; ai.stuck = 0;
+    }
   }
   const n = Math.hypot(wx, wz);
   if (n > 1) { wx /= n; wz /= n; }

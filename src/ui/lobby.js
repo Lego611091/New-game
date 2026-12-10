@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CharacterRenderer } from '../entities/characters.js';
 import { OUTFITS, SKIN_TONES, outfitById } from '../entities/outfits.js';
 import { escapeHtml } from './hud.js';
-import { G, saveSettings } from '../state.js';
+import { G, saveSettings, teamName } from '../state.js';
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'stormfall3d-look';
@@ -124,7 +124,7 @@ function bindUi() {
     box.onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      G.settings[key] = key === 'squad' ? b.dataset.val === 'true' : b.dataset.val;
+      G.settings[key] = key === 'team' ? +b.dataset.val : b.dataset.val;
       saveSettings(); mark();
     };
     mark();
@@ -178,7 +178,7 @@ export function updateLobby(renderer, dt, time) {
     queue.t += dt;
     queue.n = Math.min(100, Math.floor(1 + queue.t * 34 + Math.sin(queue.t * 3) * 2));
     $('queueText').textContent = queue.n < 100 ? 'Finding a match' : 'Match found!';
-    $('queueCount').textContent = `${queue.n} / 100 players · ${mode === 'quick' ? 'Quick Storm' : 'Classic'} · ${G.settings.squad ? 'Squad' : 'Solo'}`;
+    $('queueCount').textContent = `${queue.n} / 100 players · ${mode === 'quick' ? 'Quick Storm' : 'Classic'} · ${teamName() === 'Squad' ? 'Squads' : teamName() === 'Solo' ? 'Solo' : teamName() + 's'}`;
     if (queue.t > 3.6) { const m = mode; stopQueue(); onPlayCb(m === 'quick'); return; }
   }
   if (drag === null) { spinVel *= 0.92; spin += spinVel; }

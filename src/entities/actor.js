@@ -74,6 +74,16 @@ export function moveActor(a, wishX, wishZ, jump, dt) {
   a.vel.y -= P.gravity * dt;
   a.pos.x += a.vel.x * dt;
   a.pos.z += a.vel.z * dt;
+  // Cliffs: the ground can't be walked up where it rises steeper than ~48°.
+  // Each axis is checked on its own so you slide along the face instead of sticking.
+  if (a.pos.y < height(prev.x, prev.z) + 0.3) {
+    if (tooSteep(prev.x, prev.z, a.pos.x, prev.z, a.pos.y)) { a.pos.x = prev.x; a.vel.x = 0; }
+    if (tooSteep(a.pos.x, prev.z, a.pos.x, a.pos.z, a.pos.y)) { a.pos.z = prev.z; a.vel.z = 0; }
+    // Standing on a cliff face: slide down it.
+    const e = 0.6, gx = height(a.pos.x + e, a.pos.z) - height(a.pos.x - e, a.pos.z), gz = height(a.pos.x, a.pos.z + e) - height(a.pos.x, a.pos.z - e);
+    const s = Math.hypot(gx, gz) / (2 * e);
+    if (s > STEEP && a.grounded) { const k = Math.min(9, (s - STEEP) * 10) * dt / Math.hypot(gx, gz); a.pos.x -= gx * k; a.pos.z -= gz * k; }
+  }
   collideCylinder(a.pos, P.radius, a.pos.y + 0.3, a.pos.y + P.height);
   const fallFrom = a.vel.y;
   a.pos.y += a.vel.y * dt;
@@ -91,6 +101,17 @@ export function moveActor(a, wishX, wishZ, jump, dt) {
   const dx = a.pos.x - prev.x, dz = a.pos.z - prev.z;
   a.moving = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
   a.walk += a.moving * dt * 1.6;
+}
+
+const STEEP = 1.1;
+function tooSteep(x0, z0, x1, z1, feet) {
+  const d = Math.hypot(x1 - x0, z1 - z0);
+  if (d < 1e-5) return false;
+  const h1 = height(x1, z1);
+  if (h1 < feet + 0.02 || supportAt(x1, z1, feet + PLAYER.stepUp) > h1 + 0.05) return false;
+  // Measure the slope over a short stride so tiny steps can't sneak up.
+  const ux = (x1 - x0) / d, uz = (z1 - z0) / d;
+  return height(x0 + ux * 0.5, z0 + uz * 0.5) - height(x0, z0) > 0.5 * STEEP;
 }
 
 export function groundAt(x, z, maxY) {

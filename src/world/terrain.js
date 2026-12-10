@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Water } from 'three/examples/jsm/objects/Water.js';
 import { WORLD, ISLAND_R, WATER_Y } from '../config.js';
 import { fbm, noise, smoothstep, lerp, clamp } from '../rng.js';
-import { POIS, ROADS, HILLS, RIVER_W, distToRoad, distToRiver, biome, poiY } from './pois.js';
+import { POIS, HILLS, RIVER_W, ROAD_PATHS, roadNearest, distToRiver, biome, poiY } from './pois.js';
 
 const SEG = 360;                    // mesh quads per side
 const STEP = WORLD / SEG;
@@ -63,12 +63,32 @@ export function initTerrain() {
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
       const x = -HALF + i * STEP, z = -HALF + j * STEP;
-      let h = rawHeight(x, z);
-      const rd = distToRoad(x, z);
-      ROAD[j * N + i] = rd;
+      H[j * N + i] = rawHeight(x, z);
       RIV[j * N + i] = distToRiver(x, z);
-      if (rd < 6 && h > 0) h = lerp(Math.min(h, 1.2 + h * 0.3), h, smoothstep(3, 6, rd));
-      H[j * N + i] = h;
+    }
+  }
+  // Each road gets a smooth height profile (no bumps, gentle grades), then
+  // the ground blends into it: flat under the road, easing back to the
+  // natural slope over the next dozen metres. Water is left alone (bridges).
+  for (const pts of ROAD_PATHS) {
+    let hs = pts.map((p) => Math.max(0.1, height(p.x, p.z)));
+    for (let pass = 0; pass < 3; pass++) {
+      const W = 7;
+      hs = hs.map((_, k) => {
+        if (k === 0 || k === hs.length - 1) return hs[k];
+        let sum = 0, n = 0;
+        for (let o = -W; o <= W; o++) { const q = hs[Math.max(0, Math.min(hs.length - 1, k + o))]; sum += q; n++; }
+        return sum / n;
+      });
+    }
+    pts.forEach((p, k) => { p.h = hs[k]; });
+  }
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const x = -HALF + i * STEP, z = -HALF + j * STEP, k = j * N + i;
+      const rn = roadNearest(x, z);
+      ROAD[k] = rn ? rn.d : 1e9;
+      if (rn && H[k] > 0.25) H[k] = lerp(rn.h, H[k], smoothstep(8.5, 20, rn.d));
     }
   }
 }
@@ -180,20 +200,22 @@ export function buildTerrain(scene, sunDir, envMap) {
   mesh.receiveShadow = true;
   scene.add(mesh);
 
-  // Roads: ribbons laid over the ground; flat across water, where bridges stand.
+  // Roads: smooth ribbons following each winding path, sitting just above
+  // the ground that was flattened for them.
   const rp = [], ri = [], ru = [];
-  for (const [a, b] of ROADS) {
-    const len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(len / 3);
-    const nx = -(b.z - a.z) / len * 3.2, nz = (b.x - a.x) / len * 3.2;
+  for (const pts of ROAD_PATHS) {
     const base = rp.length / 3;
-    for (let k = 0; k <= n; k++) {
-      const x = a.x + (b.x - a.x) * k / n, z = a.z + (b.z - a.z) * k / n;
-      for (const s of [-1, 1]) {
-        const vx = x + nx * s, vz = z + nz * s;
-        rp.push(vx, Math.max(height(vx, vz), height(x, z), 0) + 0.07, vz);
-        ru.push(s < 0 ? 0 : 1, (k * len / n) / 6.4);
+    let dist = 0;
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k], a = pts[Math.max(0, k - 2)], b = pts[Math.min(pts.length - 1, k + 2)];
+      if (k > 0) dist += Math.hypot(p.x - pts[k - 1].x, p.z - pts[k - 1].z);
+      const tl = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / tl * 3.2, nz = (b.x - a.x) / tl * 3.2;
+      for (const sd of [-1, 1]) {
+        const vx = p.x + nx * sd, vz = p.z + nz * sd;
+        rp.push(vx, Math.max(p.h, height(vx, vz), 0.05) + 0.06, vz);
+        ru.push(sd < 0 ? 0 : 1, dist / 6.4);
       }
-      if (k < n) { const i = base + k * 2; ri.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }
+      if (k < pts.length - 1) { const i = base + k * 2; ri.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }
     }
   }
   const rg = new THREE.BufferGeometry();
@@ -345,11 +367,12 @@ export function grassAt(x, z, out) {
 // Places where a road crosses water: [{ x, z, ax, az }] along each crossing.
 export function roadWaterPoints() {
   const out = [];
-  for (const [a, b] of ROADS) {
-    const len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(len / 2);
-    for (let k = 0; k <= n; k++) {
-      const x = a.x + (b.x - a.x) * k / n, z = a.z + (b.z - a.z) * k / n;
-      if (height(x, z) < 0.2) out.push({ x, z, dx: (b.x - a.x) / len, dz: (b.z - a.z) / len });
+  for (const pts of ROAD_PATHS) {
+    for (let k = 0; k < pts.length; k++) {
+      const p = pts[k];
+      if (height(p.x, p.z) >= 0.2) continue;
+      const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      out.push({ x: p.x, z: p.z, dx: (b.x - a.x) / l, dz: (b.z - a.z) / l });
     }
   }
   return out;

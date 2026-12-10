@@ -18,9 +18,15 @@ export const G = {
   onPlayerHurt: () => {},
 };
 
-// Lobby choices: squad = you plus three bot teammates; diff = enemy bot skill.
+// Lobby choices: team = players per team (1 solo, 2 duos, 3 trios, 4 squads;
+// your teammates are bots); diff = enemy bot skill.
 const saved = (() => { try { return JSON.parse(localStorage.getItem('stormfall.settings') || '{}'); } catch { return {}; } })();
-G.settings = { squad: false, diff: 'easy', ...saved };
+if (saved.team === undefined && saved.squad) saved.team = 4;
+delete saved.squad;
+G.settings = { team: 1, diff: 'easy', ...saved };
+export const teamSize = () => Math.max(1, Math.min(4, +G.settings.team || 1));
+export const teamed = () => teamSize() > 1;
+export const teamName = () => ['Solo', 'Solo', 'Duo', 'Trio', 'Squad'][teamSize()];
 export function saveSettings() { try { localStorage.setItem('stormfall.settings', JSON.stringify(G.settings)); } catch { /* ignore */ } }
 export const sameTeam = (a, b) => a && b && a.team === b.team;
 // Teams with someone still alive (in the blimp counts).

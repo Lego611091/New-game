@@ -1,7 +1,7 @@
 // Entry point: renderer, scene, match flow and the frame loop.
 import * as THREE from 'three';
 import { BOTS, MATS } from './config.js';
-import { G, aliveCount, teamsLeft } from './state.js';
+import { G, aliveCount, teamsLeft, teamSize, teamed, teamName } from './state.js';
 import { initTerrain, buildTerrain, updateWater, noReflect, setWaterSun, setWaterMirror } from './world/terrain.js';
 import { initSquad, resetSquadMatch, updateSquad } from './squad.js';
 import { initSky, updateSky, SUN_DIR, FOG_BASE } from './sky.js';
@@ -158,12 +158,12 @@ function startMatch(quick) {
   G.spectate = null;
   resetBus();
   resetStorm();
-  // Teams: everyone alone, or you plus three bot teammates on team 0.
-  const squad = !!G.settings.squad;
+  // Teams of 1–4 in join order: you are always on team 0 with bot teammates.
+  const size = teamSize();
   actors.forEach((a, i) => {
     a.reset();
-    a.team = squad && i <= 3 ? 0 : i;
-    a.mate = squad && i >= 1 && i <= 3;
+    a.team = Math.floor(i / size);
+    a.mate = a.team === 0 && !a.isPlayer;
     assignLook(a, i, a.isPlayer ? getLook() : randomLook());
     if (!a.isPlayer) initBot(a);
   });
@@ -280,11 +280,11 @@ function endMatch(won) {
   try { rec = { ...rec, ...JSON.parse(localStorage.getItem('stormfall3d-rec') || '{}') }; } catch { /* storage unavailable */ }
   rec.games++; rec.kills += p.kills; if (won) rec.wins++; rec.best = Math.min(rec.best, place);
   try { localStorage.setItem('stormfall3d-rec', JSON.stringify(rec)); } catch { /* ignore */ }
-  const squad = G.settings.squad;
-  $('endTitle').textContent = won ? (squad ? 'Squad Victory!' : 'Last One Standing!') : `#${place}`;
+  const squad = teamed(), tn = teamName();
+  $('endTitle').textContent = won ? (squad ? `${tn} Victory!` : 'Last One Standing!') : `#${place}`;
   $('endSub').textContent = won
-    ? `${squad ? 'Your squad won' : 'Last one standing'} with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`
-    : `You placed ${place} of 100 with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.` + (squad && actors.some((a) => a.mate && a.alive) ? ' Your squad is still fighting.' : '');
+    ? `${squad ? `Your ${tn.toLowerCase()} won` : 'Last one standing'} with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.`
+    : `You placed ${place} of 100 with ${p.kills} elimination${p.kills === 1 ? '' : 's'}.` + (squad && actors.some((a) => a.mate && a.alive) ? ` Your ${teamName().toLowerCase()} is still fighting.` : '');
   document.exitPointerLock?.();
   if (won) showResults();
   else { G.phase = 'spectate'; G.winShown = false; pickSpectate(G.spectate, 0); toast('Spectating: ← → or click to switch players', 'warn'); }
@@ -366,15 +366,15 @@ export function step(dt) {
   updateDrops(dt);
   updateSquad(dt);
   // Whole squad gone while you were waiting on a reboot.
-  if (G.settings.squad && p().state === 'dead' && !G.ended && !actors.some((a) => a.mate && a.alive) && !G.teamWon) endMatch(false);
+  if (teamed() && p().state === 'dead' && !G.ended && !actors.some((a) => a.mate && a.alive) && !G.teamWon) endMatch(false);
   const teams = teamsLeft();
   if (teams.size === 1 && teams.has(p().team) && !G.teamWon && G.bus.done) {
     G.teamWon = true;
     if (p().state !== 'dead') endMatch(true);
     else { // You fell but your squad finished it.
-      $('endTitle').textContent = 'Squad Victory!';
-      $('endSub').textContent = `Your squad won. You had ${p().kills} elimination${p().kills === 1 ? '' : 's'}.`;
-      toast('Your squad won!', 'elim');
+      $('endTitle').textContent = `${teamName()} Victory!`;
+      $('endSub').textContent = `Your ${teamName().toLowerCase()} won. You had ${p().kills} elimination${p().kills === 1 ? '' : 's'}.`;
+      toast(`Your ${teamName().toLowerCase()} won!`, 'elim');
       saveWin();
       setTimeout(showResults, 3000);
     }

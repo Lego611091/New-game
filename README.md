@@ -18,19 +18,26 @@ Play online: https://lego611091.github.io/New-game/ (built and deployed by
 
 ## Teams and difficulty
 
-In the lobby's Play tab, pick **Solo** or **Squad** (you plus three bot
-teammates), and how sharp enemy bots are: **Easy** (default), **Normal** or
+In the lobby's Play tab, pick **Solo**, **Duos**, **Trios** or **Squads**
+(teams of 1–4; your teammates are bots, and enemy bots team up the same way,
+dropping, sticking and reviving together), and how sharp enemy bots are: **Easy** (default), **Normal** or
 **Hard**. Teammates jump when you jump, land beside you with a rare rifle and
 pump, follow you, go after whoever shoots you, and heal between fights. There
 is no friendly fire. Your squad wins if it is the last team standing.
 
-In a squad you get **knocked down** instead of eliminated while a teammate is
+In a team you get **knocked down** instead of eliminated while a teammate is
 still standing: you crawl and slowly bleed out. Hold **E** next to a downed
 teammate for 5 seconds to revive them (bot teammates do the same for you).
-When a squad member is eliminated they drop a **reboot card**. Walk over it
+When a teammate is eliminated they drop a **reboot card**. Walk over it
 within 90 seconds, then hold **E** at a **Reboot Van** (blue boxes on the map,
 one by most towns) for 4 seconds to bring them back. Bot teammates collect and
 use cards too, including yours.
+
+## Terrain
+
+Roads wind across the island on smooth curves, and the ground is levelled
+under them. Ground steeper than about 48° can't be walked up: you slide back
+off cliffs and have to find a way round, build a ramp, or glide.
 
 ## Graphics
 

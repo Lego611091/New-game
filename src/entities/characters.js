@@ -290,11 +290,18 @@ function pose(a, time) {
     return p;
   }
   if (a.down) {
-    // Knocked: on hands and knees, crawling.
-    const w = a.walk || 0, amt = Math.min(1, (a.moving || 0) / 1.5);
-    p.drop = 0.42; p.body = -0.95; p.headPitch = 0.75;
-    p.armL = arm(1.3 + Math.sin(w) * 0.35 * amt, 0.15, 0.2); p.armR = arm(1.3 - Math.sin(w) * 0.35 * amt, 0.15, 0.2);
-    p.legL = leg(0.9 - Math.sin(w) * 0.25 * amt, -1.5); p.legR = leg(0.9 + Math.sin(w) * 0.25 * amt, -1.5);
+    // Knocked: low on hands and knees. Moving, the arms and knees trade
+    // places (left hand with right knee) and the body rocks; standing
+    // still, the head hangs and the shoulders heave.
+    const w = (a.walk || 0) * 0.9, amt = Math.min(1, (a.moving || 0) / 1.2), s = Math.sin(w), c = Math.cos(w);
+    const heave = Math.sin(time * 3.2 + (a.id || 0)) * (1 - amt);
+    p.drop = 0.47 + Math.abs(c) * 0.03 * amt; p.body = -1.2 + heave * 0.04;
+    p.hipSway = s * 0.09 * amt; p.twist = -s * 0.14 * amt; p.lean = -0.05;
+    p.headPitch = 0.95 - (1 - amt) * 0.35 + heave * 0.05; p.headYaw = s * 0.1 * amt;
+    p.armL = arm(1.15 + s * 0.42 * amt, 0.14, 0.25 + Math.max(0, -s) * 0.45 * amt);
+    p.armR = arm(1.15 - s * 0.42 * amt, 0.14, 0.25 + Math.max(0, s) * 0.45 * amt);
+    p.legL = leg(1.2 - s * 0.32 * amt, -1.6 - Math.max(0, s) * 0.2 * amt, 0.6, 0.08);
+    p.legR = leg(1.2 + s * 0.32 * amt, -1.6 - Math.max(0, -s) * 0.2 * amt, 0.6, 0.08);
     return p;
   }
   if (a.emoteT > 0) return (EMOTE_POSE[a.emote] || dance)(p, time);

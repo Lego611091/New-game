@@ -8,7 +8,7 @@
 // it within 90 seconds) and holds E at a reboot van for 4 seconds brings you
 // back, dropping from the sky above the van with a pistol.
 import * as THREE from 'three';
-import { G, sameTeam } from './state.js';
+import { G, sameTeam, teamed } from './state.js';
 import { height, isLand } from './world/terrain.js';
 import { POIS } from './world/pois.js';
 import { WEAPONS } from './config.js';
@@ -74,7 +74,7 @@ export function resetSquadMatch() {
   for (const v of vans) scene.remove(v.g);
   for (const c of cards) scene.remove(c.mesh);
   vans = []; cards = [];
-  if (!G.settings.squad) return;
+  if (!teamed()) return;
   // One van on the edge of most named places.
   for (const p of POIS) {
     if (p.base > 0) continue;
@@ -94,7 +94,7 @@ const mateUp = (a) => G.actors.some((o) => o !== a && sameTeam(o, a) && standing
 // Called when someone's health runs out. Returns true if they were knocked
 // down instead of eliminated.
 export function tryKnock(t, from) {
-  if (!G.settings.squad || t.down || !mateUp(t)) return false;
+  if (!teamed() || t.down || !mateUp(t)) return false;
   t.down = true; t.hp = 100; t.sh = 0;
   t.heal = null; t.reloadT = 0; t.emoteT = 0; t.reviveT = 0; t.burstLeft = 0;
   t.downBy = from && from !== t ? from : t.lastShooter;
@@ -105,7 +105,7 @@ export function tryKnock(t, from) {
 // Called from kill(): leave a reboot card if a teammate could use it.
 export function onEliminated(t) {
   t.down = false;
-  if (!G.settings.squad || !G.actors.some((o) => o !== t && sameTeam(o, t) && o.alive)) return;
+  if (!teamed() || !G.actors.some((o) => o !== t && sameTeam(o, t) && o.alive)) return;
   const mesh = new THREE.Mesh(cardGeo, cardMat);
   mesh.position.set(t.pos.x, t.pos.y + 1, t.pos.z);
   scene.add(mesh);
@@ -170,7 +170,7 @@ function respawn(o, v) {
 function dropCard(c) { scene.remove(c.mesh); cards = cards.filter((x) => x !== c); }
 
 export function updateSquad(dt) {
-  if (!G.settings.squad) return;
+  if (!teamed()) return;
   for (const a of G.actors) {
     if (!a.down || !a.alive) continue;
     // A revive in progress stops when the reviver lets go.
