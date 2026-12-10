@@ -39,6 +39,9 @@ Roads wind across the island on smooth curves, and the ground is levelled
 under them. Ground steeper than about 48° can't be walked up: you slide back
 off cliffs and have to find a way round, build a ramp, or glide.
 
+Ramps are solid: walk up the front, but the back, sides and underside block
+you wherever the slab is above your knees.
+
 ## Graphics
 
 The lobby's **Graphics** button cycles Auto / Low / Medium / High. Auto starts
@@ -77,6 +80,7 @@ src/
   state.js           shared match state
   player.js          input, third-person camera, player actions
   bots.js            AI: drop, loot, storm rotation, combat, panic walls
+  nav.js             bot pathfinding through buildings (doors, stairs) on the build grid
   combat.js          hitscan, rockets, damage, eliminations, healing
   building.js        build-grid placement (incl. ramp-rush continuation)
   items.js           loot rolls, inventory, floor loot, chests

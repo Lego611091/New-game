@@ -13,6 +13,7 @@ import { lootNear, removeLoot, giveItem, getChests, openChest, dropLoot } from '
 import { rayStructures } from './world/structures.js';
 import { buildSpec, build } from './building.js';
 import { isThrowable, useThrowable, lobDir } from './throwables.js';
+import { findPath, levelOf } from './nav.js';
 
 const TIER_W = { S: 3.5, A: 3, B: 2.4, C: 2 };
 // How sharp enemy bots are at each difficulty; teammates use MATE.
@@ -163,7 +164,7 @@ function think(b) {
     const free = b.slots.includes(null);
     let best = null, bd = 1e9;
     lootNear(b.pos.x, b.pos.z, 40, (l, dist) => {
-      if (Math.abs(l.pos.y - b.pos.y) > 2.5 || l.skipUntil > G.time) return;
+      if (Math.abs(l.pos.y - b.pos.y) > 2.5 || l.skipUntil > G.time || height(l.pos.x, l.pos.z) < -0.8) return;
       if (lead && Math.hypot(l.pos.x - lead.pos.x, l.pos.z - lead.pos.z) > 40) return;
       const it = l.item;
       let want = it.kind === 'mat' ? 0.5 : it.kind === 'ammo' ? (hasGun ? 0.6 : 2) : it.kind === 'gun' ? (guns < 3 && free ? 3 : 0) : free ? 1 : 0;
@@ -183,7 +184,7 @@ function think(b) {
   if (lead && !ai.enemy && !(ai.goal && (ai.goal.storm || ai.goal.squad))) {
     const far = Math.hypot(lead.pos.x - b.pos.x, lead.pos.z - b.pos.z);
     const near = b.mate ? 13 : 24;
-    if (far > near || (!ai.goal && far > near * 0.5)) ai.goal = { x: lead.pos.x + ai.ox, z: lead.pos.z + ai.oz, follow: true };
+    if (far > near || (!ai.goal && far > near * 0.5)) ai.goal = { x: lead.pos.x + ai.ox, z: lead.pos.z + ai.oz, y: lead.pos.y, follow: true };
     if (!ai.goal) return;
   }
   if (!ai.goal && !ai.enemy) {
@@ -197,6 +198,77 @@ function think(b) {
     }
     ai.goal = ai.wander;
   }
+}
+
+// Steering: the direction toward the goal if it's clear, else the nearest
+// clear angle, preferring the side the bot has been going round on so it
+// follows a wall to its end (and finds the door) instead of dithering.
+const STEER = [0, 0.5, 1.0, 1.5, 2.0, 2.6];
+const sdir = new THREE.Vector3();
+function wallAhead(o, dx, dz, max) {
+  sdir.set(dx, 0, dz);
+  let ignore = null;
+  for (let k = 0; k < 3; k++) {
+    const hit = rayStructures(o, sdir, max, ignore);
+    if (!hit) return false;
+    const t = hit.obj;
+    // Floors and ramps are walked on, not into.
+    if (t.kind === 'piece' && (t.type === 'floor' || t.type === 'ramp')) { ignore = t; continue; }
+    return true;
+  }
+  return false;
+}
+function pickSteer(b, wx, wz) {
+  const ai = b.ai, n = Math.hypot(wx, wz);
+  if (n < 1e-6) return 0;
+  const ux = wx / n, uz = wz / n;
+  b.chest(eye); eye.y -= 0.35;
+  const side = ai.side || 1;
+  for (const a of STEER) {
+    for (const sgn of a ? [side, -side] : [1]) {
+      const ang = a * sgn, c = Math.cos(ang), sn = Math.sin(ang);
+      if (!wallAhead(eye, ux * c - uz * sn, ux * sn + uz * c, a ? 1.6 : 1.9)) {
+        if (a) ai.side = sgn;
+        return ang;
+      }
+    }
+  }
+  return 0;
+}
+
+// Next waypoint toward the goal, or null to head straight for it. Plans a
+// route when a wall is in the way or the goal is on another floor.
+function navTarget(b, g, dist) {
+  const ai = b.ai;
+  if (g.storm || !ai.goal) { ai.path = null; return null; }
+  // Replan when the goal changes, when a route runs out, now and then on a
+  // long route, or when stuck; keep following a route until it's done.
+  const left = ai.path?.length || 0;
+  if (ai.pathFor !== g || G.time > ai.pathAt + (left ? 6 : 2.5) || (ai.stuck > 1 && G.time > ai.pathAt + 0.8)) {
+    ai.pathFor = g; ai.pathAt = G.time; ai.path = null;
+    const dx = (g.x - b.pos.x) / dist, dz = (g.z - b.pos.z) / dist;
+    // Far goals: plan to a point on the way there (enough to get out of a building).
+    const far = dist > 40;
+    const tx = far ? b.pos.x + dx * 32 : g.x, tz = far ? b.pos.z + dz * 32 : g.z;
+    const gy = far ? height(tx, tz) : g.loot ? g.loot.pos.y : g.revive ? g.revive.pos.y : g.y ?? height(g.x, g.z);
+    const indoors = b.pos.y > height(b.pos.x, b.pos.z) + 1.2;
+    b.chest(eye);
+    if (levelOf(b.pos.y) !== levelOf(gy) || indoors || wallAhead(eye, dx, dz, Math.min(dist, 32))) {
+      const path = findPath(b.pos.x, b.pos.y, b.pos.z, tx, gy, tz);
+      if (path === null && !far) {
+        // No way there: give up on it for a while.
+        if (g.loot) g.loot.skipUntil = G.time + 45;
+        if (!g.follow && !g.squad) { ai.goal = null; ai.think = 0; }
+        return null;
+      }
+      ai.path = path && path.length ? path : null;
+      ai.pathFar = far;
+    }
+  }
+  const p = ai.path;
+  while (p && (p.length > 1 || ai.pathFar) && p.length && Math.hypot(p[0].x - b.pos.x, p[0].z - b.pos.z) < (p[0].ramp ? 1.4 : 0.9)) p.shift();
+  if (p && !p.length) { ai.path = null; ai.pathAt = -1e9; }
+  return p && p.length ? p[0] : null;
 }
 
 // Who a bot sticks with: you for your teammates; for enemy teams, the
@@ -221,9 +293,9 @@ function squadGoal(b) {
   if (best) return { x: best.pos.x, z: best.pos.z, squad: true, revive: best };
   for (const c of getCards()) {
     if (c.holder || !sameTeam(c.owner, b)) continue;
-    if (Math.hypot(c.x - b.pos.x, c.z - b.pos.z) < 160) return { x: c.x, z: c.z, squad: true };
+    if (Math.hypot(c.x - b.pos.x, c.z - b.pos.z) < 160) return { x: c.x, z: c.z, y: c.y, squad: true };
   }
-  if (heldCards(b).length) { const v = nearestVan(b); if (v) return { x: v.x, z: v.z, squad: true, van: v }; }
+  if (heldCards(b).length) { const v = nearestVan(b); if (v) return { x: v.x, z: v.z, y: v.y, squad: true, van: v }; }
   return null;
 }
 
@@ -330,12 +402,28 @@ export function updateBot(b, dt) {
     d.set(ai.goal.x - b.pos.x, 0, ai.goal.z - b.pos.z);
     const dist = d.length();
     const stop = ai.goal.revive ? 1.5 : ai.goal.van ? 2.4 : 0.6;
-    if (dist > stop) { d.divideScalar(dist); wx = d.x; wz = d.z; b.yaw = Math.atan2(-d.x, -d.z); b.pitch = 0; }
+    if (dist > stop) {
+      // Through doors and up stairs when the goal is inside (or outside) a building.
+      const wp = navTarget(b, ai.goal, dist);
+      if (wp) d.set(wp.x - b.pos.x, 0, wp.z - b.pos.z).normalize(); else d.divideScalar(dist);
+      wx = d.x; wz = d.z; b.yaw = Math.atan2(-d.x, -d.z); b.pitch = 0;
+    }
     else if (ai.goal.revive) { b.yaw = Math.atan2(-(ai.goal.x - b.pos.x), -(ai.goal.z - b.pos.z)); reviveTick(b, ai.goal.revive, dt); }
     else if (ai.goal.van) { if (ai.goal.van.cd > 0 || !heldCards(b).length) ai.goal = null; else rebootTick(b, ai.goal.van, dt); }
     if (ai.goal?.loot && dist < 1.8) { tryLoot(b, ai.goal.loot); ai.goal = null; ai.think = 0; }
-    // Avoid wading into the sea unless the storm demands it.
-    if (!ai.goal?.storm && height(b.pos.x + wx * 3, b.pos.z + wz * 3) < -1.2) { wx = -wx; wz = -wz; ai.wander = null; }
+    // Don't wade out to sea for loot or a stroll: pick something else.
+    // (Following a teammate or fleeing the storm may swim.)
+    const g = ai.goal;
+    if (g && !g.storm && !g.follow && !g.squad && height(b.pos.x + wx * 3, b.pos.z + wz * 3) < -1.2) {
+      if (g.loot) g.loot.skipUntil = G.time + 60;
+      ai.goal = null; ai.wander = null; ai.think = 0; wx = wz = 0;
+    }
+    // Walk around walls and trees instead of into them.
+    if ((wx || wz) && !ai.path?.length) {
+      ai.steerT = (ai.steerT || 0) - dt;
+      if (ai.steerT <= 0) { ai.steerT = 0.15; ai.steer = pickSteer(b, wx, wz); }
+      if (ai.steer) { const c = Math.cos(ai.steer), sn = Math.sin(ai.steer); [wx, wz] = [wx * c - wz * sn, wx * sn + wz * c]; }
+    }
   }
   // Pick up ammo and mats walked over.
   lootNear(b.pos.x, b.pos.z, 1.4, (l) => { if (l.item.kind === 'ammo' || l.item.kind === 'mat') { removeLoot(l); giveItem(b, l.item); } });

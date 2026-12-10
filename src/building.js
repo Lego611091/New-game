@@ -37,7 +37,9 @@ export function buildSpec(a, type, pitch = a.pitch) {
     const r = getPiece(pieceKey('ramp', cx, cz, l));
     if (r && r.dir === d && !r.dead) return { type: 'ramp', ix: cx + dx, iz: cz + dz, lv: l + 1, dir: d };
   }
-  const lv = Math.floor(feet / LEVEL_H + 0.5) + up;
+  // Snap down, not to the nearest level: on a hillside the ramp's foot goes
+  // into the ground instead of floating overhead where you can't get on it.
+  const lv = Math.floor(feet / LEVEL_H + 0.2) + up;
   return { type: 'ramp', ix, iz, lv, dir: d };
 }
 

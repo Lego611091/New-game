@@ -786,6 +786,7 @@ export function collideCylinder(pos, r, y0, y1) {
   let hit = false;
   nearby(pos.x, pos.z, r + 1, (o) => {
     if (o.kind === 'piece') {
+      if (o.type === 'ramp') { if (collideRamp(o, pos, r, y0, y1)) hit = true; return; }
       if (o.type !== 'wall') return;
       for (const b of boxesOf(o)) {
       if (y1 <= b.y0 + 0.05 || y0 >= b.y1 - 0.05) continue;
@@ -809,6 +810,36 @@ export function collideCylinder(pos, r, y0, y1) {
     }
   });
   return hit;
+}
+
+// Ramps are a solid slab: walk up the front, but the sides, back and
+// underside block you wherever the slab is between your knees and your head.
+// (y0 is passed as feet + 0.3, so +0.45 here is the 0.75 m step-up.)
+const RISE = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+function collideRamp(o, pos, r, y0, y1) {
+  const b = o.box;
+  if (y1 <= b.y0 || y0 >= b.y1 + 0.2) return false;
+  const blocks = (x, z) => { const sf = rampSurface(o, x, z); return sf > y0 + 0.45 && sf - T - 0.1 < y1; };
+  const cx = Math.max(b.x0, Math.min(pos.x, b.x1)), cz = Math.max(b.z0, Math.min(pos.z, b.z1));
+  const dx = pos.x - cx, dz = pos.z - cz, d2 = dx * dx + dz * dz;
+  if (d2 > 1e-8) {
+    // Outside the footprint, touching an edge: push straight back out.
+    if (d2 >= r * r || !blocks(cx, cz)) return false;
+    const d = Math.sqrt(d2), push = r - d;
+    pos.x += (dx / d) * push; pos.z += (dz / d) * push;
+    return true;
+  }
+  // Inside the footprint (under the slab): back off toward the high end
+  // until the slab clears your head, or out past it if it never does.
+  if (!blocks(pos.x, pos.z)) return false;
+  const [ux, uz] = RISE[o.dir];
+  const tNow = rampT(o, pos.x, pos.z);
+  const tClear = (y1 + T + 0.1 - 0.12 - o.lv * H) / H;
+  const tGo = tClear <= 1 ? tClear + 0.01 : 1 + r / W;
+  const shift = (tGo - tNow) * W;
+  if (shift <= 0) return false;
+  pos.x += ux * shift; pos.z += uz * shift;
+  return true;
 }
 
 function rayBox(o, d, b, max) {
